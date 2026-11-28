@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useCallback, memo } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useApp } from './Providers'
+import { useTheme } from 'next-themes'
 import {
   HomeIcon,
   CogIcon,
@@ -11,16 +12,19 @@ import {
   ArrowRightOnRectangleIcon,
   Bars3Icon,
   XMarkIcon,
+  SunIcon,
+  MoonIcon,
+  ComputerDesktopIcon,
 } from '@heroicons/react/24/outline'
 import { DarkModeToggle } from './DarkModeToggle'
 import Image from 'next/image'
-import { DarkModeToggleCollapsed } from './DarkModeToggleCollapsed'
 import { Logo } from './Logo'
-import { Tooltip } from './ui/Tooltip'
 import Footer from './Footer'
 
 interface DashboardLayoutProps {
   children: React.ReactNode
+  /** Lets the page use more of a large screen, for wide tables */
+  wide?: boolean
 }
 
 const navigation = [
@@ -29,12 +33,29 @@ const navigation = [
   { name: 'Help & support', href: '/help', icon: QuestionMarkCircleIcon },
 ]
 
-export const DashboardLayout = memo(function DashboardLayout({ children }: DashboardLayoutProps) {
+// What shows in the desktop sidebar while it is open (hover or keyboard focus) or closed
+const expandedOnly =
+  'opacity-0 transition-opacity duration-200 group-hover/nav:opacity-100 group-has-[:focus-visible]/nav:opacity-100'
+const collapsedOnly =
+  'transition-opacity duration-200 group-hover/nav:opacity-0 group-has-[:focus-visible]/nav:opacity-0'
+// The avatar is icon-sized while closed
+const avatarSize =
+  'h-5 w-5 transition-[width,height] duration-200 group-hover/nav:h-8 group-hover/nav:w-8 group-has-[:focus-visible]/nav:h-8 group-has-[:focus-visible]/nav:w-8'
+// Hidden controls must not catch a tap meant to open the sidebar
+const clickableWhenExpanded =
+  'pointer-events-none group-hover/nav:pointer-events-auto group-has-[:focus-visible]/nav:pointer-events-auto'
+
+export const DashboardLayout = memo(function DashboardLayout({ children, wide = false }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [analysisProgress, setAnalysisProgress] = useState<{current: number, total: number} | null>(null)
   const router = useRouter()
   const pathname = usePathname()
   const { user, logout } = useApp()
+  const { theme } = useTheme()
+  // The chosen theme is only known in the browser
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+  const ThemeIcon = mounted && theme === 'light' ? SunIcon : mounted && theme === 'dark' ? MoonIcon : ComputerDesktopIcon
   
 
   // Monitor background analysis progress - optimized polling
@@ -95,7 +116,7 @@ export const DashboardLayout = memo(function DashboardLayout({ children }: Dashb
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex flex-col">
       {/* Mobile sidebar */}
-      <div className={`fixed inset-0 z-50 xl:hidden 
+      <div className={`fixed inset-0 z-50 lg:hidden 
         ${sidebarOpen ? 'block' : 'hidden'}`}>
         <div className="fixed inset-0 bg-gray-600 bg-opacity-75" onClick={() => setSidebarOpen(false)} />
         
@@ -241,144 +262,96 @@ export const DashboardLayout = memo(function DashboardLayout({ children }: Dashb
         </div>
       </div>
 
-      {/* Desktop sidebar - full width */}
-      <div className="hidden xl:fixed xl:inset-y-0 xl:flex xl:w-64 xl:flex-col bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700">
-        <div className="flex flex-col flex-grow">
-          <div className="flex items-center justify-center px-4 mt-[35px] mb-[20px] select-none">
-            <Logo size="lg" className="scale-[1.17] pointer-events-none" />
+      {/* Desktop sidebar: icons only, opening over the page on hover or keyboard focus */}
+      <aside className="group/nav hidden lg:flex fixed inset-y-0 left-0 z-40 box-content w-[52px] flex-col overflow-hidden bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 transition-[width,box-shadow] duration-200 ease-out motion-reduce:transition-none hover:w-64 hover:delay-100 hover:shadow-xl has-[:focus-visible]:w-64 has-[:focus-visible]:shadow-xl">
+        <div className="relative h-12 mt-[35px] mb-[20px] select-none pointer-events-none">
+          <div className={`absolute inset-y-0 left-0 flex w-[52px] items-center justify-center ${collapsedOnly}`}>
+            <Logo size="sm" variant="brandmark" className="!h-[22px]" disableLink />
           </div>
-          <nav className="flex-1 px-4 py-4 space-y-1" role="navigation" aria-label="Main navigation">
-            {navigation.map((item) => {
-              const isActive = pathname === item.href
-              return (
-                <Link
-                  key={item.name}
-                  href={item.href}
-                  className={`group flex items-center px-2 py-2 text-sm font-medium rounded-md transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-primary-100 dark:bg-primary-900/50 text-primary-900 dark:text-primary-100'
-                      : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100'
-                  }`}
-                  aria-current={isActive ? 'page' : undefined}
-                >
-                  <item.icon
-                    className={`mr-3 h-5 w-5 flex-shrink-0 ${
-                      isActive ? 'text-primary-500 dark:text-primary-400' : 'text-gray-400 dark:text-gray-500 group-hover:text-gray-500 dark:group-hover:text-gray-400'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  {item.name}
-                </Link>
-              )
-            })}
-          </nav>
-          
-          {/* Dark Mode Toggle */}
-          <div className="px-4 py-3">
-            <div className="w-full">
-              <DarkModeToggle />
-            </div>
-          </div>
-          
-          <div className="border-t border-gray-200 dark:border-gray-700 p-4">
-            <div className="flex items-center">
-              <div className="flex-shrink-0">
-                {user?.avatar ? (
-                  <Image
-                    className="h-8 w-8 rounded-full object-cover"
-                    src={user.avatar}
-                    alt={user.name || user.username}
-                    width={32}
-                    height={32}
-                    onError={(e) => {
-                      console.error('Avatar failed to load:', user.avatar)
-                      e.currentTarget.style.display = 'none'
-                    }}
-                  />
-                ) : (
-                  <div className="h-8 w-8 bg-gray-300 dark:bg-gray-600 rounded-full flex items-center justify-center">
-                    <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                      {(user?.name || user?.username)?.charAt(0).toUpperCase()}
-                    </span>
-                  </div>
-                )}
-              </div>
-              <div className="ml-3">
-                <p className="text-sm font-medium text-gray-700 dark:text-gray-300">{user?.name || user?.username}</p>
-                {user?.email && (
-                  <p className="text-xs text-gray-500 dark:text-gray-400">{user.email}</p>
-                )}
-                <button
-                  onClick={handleLogout}
-                  className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 flex items-center mt-1"
-                >
-                  <ArrowRightOnRectangleIcon className="h-3 w-3 mr-1" />
-                  Sign out
-                </button>
-              </div>
-            </div>
+          <div className={`absolute inset-y-0 left-0 flex w-64 items-center justify-center ${expandedOnly}`}>
+            <Logo size="lg" className="scale-[1.17]" disableLink />
           </div>
         </div>
-      </div>
+        <nav className="flex-1 px-2 py-4 space-y-1" role="navigation" aria-label="Main navigation">
+          {navigationItems.map((item) => {
+            const isActive = pathname === item.href
+            return (
+              <Link
+                key={item.name}
+                href={item.href}
+                className={`group flex items-center overflow-hidden px-2 py-2 text-sm font-medium rounded-md transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-primary-100 dark:bg-primary-900/50 text-primary-900 dark:text-primary-100'
+                    : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100'
+                }`}
+                aria-current={isActive ? 'page' : undefined}
+              >
+                <item.icon
+                  className={`h-5 w-5 flex-shrink-0 ${
+                    isActive ? 'text-primary-500 dark:text-primary-400' : 'text-gray-400 dark:text-gray-500 group-hover:text-gray-500 dark:group-hover:text-gray-400'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className={`ml-3 whitespace-nowrap ${expandedOnly}`}>{item.name}</span>
+              </Link>
+            )
+          })}
+        </nav>
 
-      {/* Collapsed sidebar - icon only */}
-      <div className="hidden lg:flex xl:hidden fixed inset-y-0 w-16 flex-col bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700">
-        <div className="flex flex-col flex-grow">
-          <div className="flex items-center justify-center px-2 mt-[35px] mb-[20px] select-none">
-            <Logo size="sm" variant="brandmark" className="pointer-events-none" />
+        {/* Dark Mode Toggle: the current theme's icon when closed, all three choices when open */}
+        <div className="relative">
+          <div className={`pointer-events-none absolute inset-y-0 left-0 flex w-[52px] items-center justify-center ${collapsedOnly}`} aria-hidden="true">
+            <span className="flex h-9 w-9 items-center justify-center rounded-md bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+              <ThemeIcon className="h-5 w-5" />
+            </span>
           </div>
-            <nav className="flex-1 px-2 py-4 space-y-1" role="navigation" aria-label="Main navigation">
-              {navigationItems.map((item) => {
-              const isActive = pathname === item.href
-              return (
-                <Tooltip key={item.name} content={item.name} placement="right">
-                  <Link
-                    href={item.href}
-                    className={`group flex items-center justify-center px-2 py-2 text-sm font-medium rounded-md transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-primary-100 dark:bg-primary-900/50 text-primary-900 dark:text-primary-100'
-                        : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100'
-                    }`}
-                    aria-current={isActive ? 'page' : undefined}
-                  >
-                    <item.icon
-                      className={`h-5 w-5 flex-shrink-0 ${
-                        isActive ? 'text-primary-500 dark:text-primary-400' : 'text-gray-400 dark:text-gray-500 group-hover:text-gray-500 dark:group-hover:text-gray-400'
-                      }`}
-                      aria-hidden="true"
-                    />
-                  </Link>
-                </Tooltip>
-              )
-            })}
-          </nav>
-          
-          {/* Dark Mode Toggle */}
-          <div className="px-2 py-3">
-            <div className="w-full flex justify-center">
-              <DarkModeToggleCollapsed />
-            </div>
+          <div className={`w-64 px-2 py-3 ${expandedOnly} ${clickableWhenExpanded}`}>
+            <DarkModeToggle />
           </div>
-          
-          {/* User profile section hidden in collapsed sidebar */}
-          <div className="border-t border-gray-200 dark:border-gray-700 p-2 hidden">
-            <div className="flex items-center">
-              <div className="flex-shrink-0">
+        </div>
+
+        <div className="border-t border-gray-200 dark:border-gray-700 p-4">
+          <div className="flex w-56 items-center">
+            <div className="flex-shrink-0">
+              {user?.avatar ? (
                 <Image
-                  className="h-8 w-8 rounded-full"
-                  src={user?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || user?.username || 'User')}&background=6366f1&color=ffffff`}
-                  alt={user?.name || user?.username || 'User'}
+                  className={`${avatarSize} rounded-full object-cover`}
+                  src={user.avatar}
+                  alt={user.name || user.username}
                   width={32}
                   height={32}
+                  onError={(e) => {
+                    console.error('Avatar failed to load:', user.avatar)
+                    e.currentTarget.style.display = 'none'
+                  }}
                 />
-              </div>
+              ) : (
+                <div className={`${avatarSize} bg-gray-300 dark:bg-gray-600 rounded-full flex items-center justify-center`}>
+                  <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                    {(user?.name || user?.username)?.charAt(0).toUpperCase()}
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className={`ml-3 min-w-0 whitespace-nowrap ${expandedOnly}`}>
+              <p className="truncate text-sm font-medium text-gray-700 dark:text-gray-300">{user?.name || user?.username}</p>
+              {user?.email && (
+                <p className="truncate text-xs text-gray-500 dark:text-gray-400">{user.email}</p>
+              )}
+              <button
+                onClick={handleLogout}
+                className={`text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 flex items-center mt-1 ${clickableWhenExpanded}`}
+              >
+                <ArrowRightOnRectangleIcon className="h-3 w-3 mr-1" />
+                Sign out
+              </button>
             </div>
           </div>
         </div>
-      </div>
+      </aside>
 
       {/* Main content */}
-      <div className="lg:pl-16 xl:pl-64 flex flex-col flex-1">
+      <div className="lg:pl-[53px] flex flex-col flex-1">
         {/* Background Analysis Banner - Only show when NOT on dashboard */}
         {analysisProgress && pathname !== '/dashboard' && (
           <div className="sticky top-0 z-20 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-3 shadow-sm animate-slide-down">
@@ -413,7 +386,7 @@ export const DashboardLayout = memo(function DashboardLayout({ children }: Dashb
           </div>
         )}
 
-        <div className="sticky top-0 z-10 xl:hidden pl-1 pt-1 sm:pl-3 sm:pt-3 bg-gray-50 dark:bg-gray-900">
+        <div className="sticky top-0 z-10 lg:hidden pl-1 pt-1 sm:pl-3 sm:pt-3 bg-gray-50 dark:bg-gray-900">
           <button
             type="button"
             className="-ml-0.5 -mt-0.5 h-12 w-12 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary-500 touch-manipulation active:bg-gray-100 dark:active:bg-gray-800"
@@ -425,7 +398,7 @@ export const DashboardLayout = memo(function DashboardLayout({ children }: Dashb
         </div>
         <main className="flex-1">
           <div className="py-6">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className={`${wide ? 'max-w-[1600px]' : 'max-w-7xl'} mx-auto px-4 sm:px-6 lg:px-8`}>
               {children}
             </div>
           </div>
@@ -433,8 +406,9 @@ export const DashboardLayout = memo(function DashboardLayout({ children }: Dashb
       </div>
       
       {/* Footer - below sidebar and content, aligned with content area */}
-      <div className="lg:pl-16 xl:pl-64">
+      <div className="lg:pl-[53px]">
         <Footer 
+          wide={wide}
           logo={<Logo size="lg" variant="horizontal" className="scale-[1.17] origin-left" />}
           strapline="Keep your Discogs prices in sync with the market"
           homeLink="/dashboard"

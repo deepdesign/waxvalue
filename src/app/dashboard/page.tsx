@@ -20,7 +20,6 @@ export default function DashboardPage() {
   const router = useRouter()
   const inventoryTableRef = useRef<InventoryReviewTableRef>(null)
   const [filters, setFilters] = useState<FilterState>(loadFilterSettings())
-  const [hasAutoFetched, setHasAutoFetched] = useState(false)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
 
   // Save filters whenever they change
@@ -47,29 +46,9 @@ export default function DashboardPage() {
     setTimeout(() => setRefreshTrigger(prev => prev + 1), 2000)
   }
 
-  // Auto-fetch data when user connects to Discogs (only on first connection, not on refresh)
-  useEffect(() => {
-    const isConnected = user?.discogsUserId && user?.accessToken && user?.accessTokenSecret
-    // Check if we already have data in context before auto-fetching
-    const hasExistingData = localStorage.getItem('waxvalue_has_data') === 'true'
-    
-    if (isConnected && !hasAutoFetched && !hasExistingData) {
-      // Auto-fetch data after a short delay to ensure everything is loaded
-      const timer = setTimeout(() => {
-        inventoryTableRef.current?.simulate()
-        setHasAutoFetched(true)
-        localStorage.setItem('waxvalue_has_data', 'true')
-        // Trigger refresh of summary cards after auto-fetch
-        setTimeout(() => setRefreshTrigger(prev => prev + 1), 3000)
-      }, 500) // Reduced delay for faster navigation
-      
-      return () => clearTimeout(timer)
-    }
-  }, [user?.discogsUserId, user?.accessToken, user?.accessTokenSecret, hasAutoFetched]) // More specific dependencies
-
   return (
     <AuthGuard>
-      <DashboardLayout>
+      <DashboardLayout wide>
       <div className="space-y-8">
         {/* Page Header */}
         <div className="border-b border-gray-200 dark:border-gray-700 pb-6">

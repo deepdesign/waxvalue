@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo, forwardRef, useImperativeHandle, useCallback, memo } from 'react'
+import { useState, useEffect, useMemo, useRef, forwardRef, useImperativeHandle, useCallback, memo } from 'react'
 import Image from 'next/image'
 import {
   CheckIcon,
@@ -14,6 +14,7 @@ import {
   ExclamationTriangleIcon,
   DocumentMagnifyingGlassIcon,
   ClockIcon,
+  ArrowUturnLeftIcon,
 } from '@heroicons/react/24/outline'
 import { PriceSuggestion, FilterState } from '@/types'
 import { FilterState as TableFilterState } from './FiltersBar'
@@ -24,6 +25,41 @@ import { loadUserSettings, UserSettings } from '@/lib/userSettings'
 import toast from 'react-hot-toast'
 import { useInventory } from '@/contexts/InventoryContext'
 import { VinylFactsCard } from '@/components/VinylFactsCard'
+import { EditableSuggestedPrice } from '@/components/EditableSuggestedPrice'
+import { priceStatus } from '@/lib/pricing'
+
+// Quick clicks on the price arrows would otherwise fill the screen with messages
+const MAX_PRICE_ADJUST_TOASTS = 3
+const priceAdjustToastIds: string[] = []
+
+// One save per listing after a short pause, as the website limits how many requests it accepts
+const PRICE_SAVE_DELAY_MS = 1500
+const priceSaveTimers = new Map<number, ReturnType<typeof setTimeout>>()
+
+function saveSuggestedPrice(listingId: number, newSuggestedPrice: number) {
+  clearTimeout(priceSaveTimers.get(listingId))
+  priceSaveTimers.set(listingId, setTimeout(() => {
+    priceSaveTimers.delete(listingId)
+    const sessionId = localStorage.getItem('waxvalue_session_id')
+    if (!sessionId) return
+    fetch(`/api/backend/inventory/adjust-suggested-price?session_id=${sessionId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ listingId, newSuggestedPrice }),
+    }).catch(err => {
+      // The price on screen has changed; only keeping it after a reload failed
+      console.warn('Failed to save price adjustment:', err)
+    })
+  }, PRICE_SAVE_DELAY_MS))
+}
+
+function showPriceAdjustToast(message: string) {
+  priceAdjustToastIds.push(toast.success(message))
+  while (priceAdjustToastIds.length > MAX_PRICE_ADJUST_TOASTS) {
+    // remove() skips the exit animation, so a fourth message never lingers
+    toast.remove(priceAdjustToastIds.shift())
+  }
+}
 
 interface InventoryReviewTableProps {
   filters?: TableFilterState
@@ -158,6 +194,19 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
   const [isApplying, setIsApplying] = useState(false)
   const [applyingItems, setApplyingItems] = useState<Set<number>>(new Set())
   const [appliedItems, setAppliedItems] = useState<Set<number>>(new Set()) // Track successfully applied items (for visual state)
+  // Rows whose typed price is not valid yet; they cannot be applied
+  const [invalidPriceIds, setInvalidPriceIds] = useState<Set<number>>(new Set())
+  const applyTimersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>())
+
+  const setPriceValidity = useCallback((listingId: number, valid: boolean) => {
+    setInvalidPriceIds(prev => {
+      if (prev.has(listingId) !== valid) return prev
+      const next = new Set(prev)
+      if (valid) next.delete(listingId)
+      else next.add(listingId)
+      return next
+    })
+  }, [])
   const [fadingItems, setFadingItems] = useState<Set<number>>(new Set()) // Track items that are fading out
   const [editingPrice, setEditingPrice] = useState<number | null>(null)
   const [editedPrice, setEditedPrice] = useState<string>('')
@@ -215,7 +264,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       // Don't override if user has manually changed sorting
       if (newSettings.defaultSort) {
         setSortConfig({
-          key: newSettings.defaultSort as 'currentPrice' | 'priceDelta' | 'priceDeltaReverse' | 'currentPriceHigh' | 'currentPriceLow' | 'artist' | 'condition' | 'status' | null,
+          key: newSettings.defaultSort as 'currentPrice' | 'priceDelta' | 'priceDeltaReverse' | 'currentPriceHigh' | 'currentPriceLow' | 'artist' | 'condition' | 'status' | 'copiesForSale' | null,
           direction: 'desc'
         })
       }
@@ -234,7 +283,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
     }
   }, [])
 
-  const fetchSuggestions = async () => {
+  const fetchSuggestions = async ({ refresh = false } = {}) => {
     let abortController: AbortController | null = null
     
     try {
@@ -283,7 +332,8 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       
       let response: Response
       try {
-        response = await fetch(`/api/backend/inventory/suggestions/stream?session_id=${sessionId}`, {
+        const refreshQuery = refresh ? '&refresh=1' : ''
+        response = await fetch(`/api/backend/inventory/suggestions/stream?session_id=${sessionId}${refreshQuery}`, {
           signal: abortController.signal
         })
       } catch (fetchError: any) {
@@ -296,6 +346,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       }
       
       if (!response.ok) {
+        localStorage.removeItem('waxvalue_analysis_progress')
         const errorData = await response.json().catch(() => ({}))
         const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
         
@@ -351,6 +402,8 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       const decoder = new TextDecoder()
       let buffer = ''
       const newSuggestions: PriceSuggestion[] = []
+      // Set once the server says how the scan ended
+      let finished = false
       
       if (!reader) {
         throw new Error('No response body reader available')
@@ -412,7 +465,12 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                       ...s,
                       originalIndex: index
                     }))
+                    finished = true
                     setSuggestions(suggestionsWithIndex)
+                    // New results replace the old rows, so forget what was applied or selected
+                    setAppliedItems(new Set())
+                    setSelectedItems(new Set())
+                    setIsSelectAll(false)
                   setRepriceResults(data.repriceResults || [])
                     setProcessingProgress({
                       current: data.totalItems,
@@ -435,6 +493,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                   break
                   
                 case 'error':
+                    finished = true
                     // Handle "already in progress" gracefully - keep loading state active
                   if (data.error?.includes('already in progress')) {
                       console.info('Analysis already running, will continue polling')
@@ -462,7 +521,12 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                       // Keep isLoading true and return to prevent finally block from running
                     return
                   }
-                  throw new Error(data.error)
+                  console.error('Analysis failed:', data.error)
+                  toast.error('The analysis failed. Please try again.')
+                  setProcessingProgress(prev => ({ ...prev, isImporting: false }))
+                  setIsLoading(false)
+                  localStorage.removeItem('waxvalue_analysis_progress')
+                  break
                   
                 case 'status':
                   // Optional: could show status messages
@@ -473,6 +537,9 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
             }
           }
           }
+        }
+        if (!finished) {
+          throw new Error('The analysis stopped before it finished')
         }
       } finally {
         // Clean up the reader
@@ -497,130 +564,10 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
     // This prevents the loading screen from closing during polling
   }
 
-  const handleSimulateSelection = useCallback(async () => {
-    try {
-      setIsLoading(true)
-      
-      // Clear cached data flags to force fresh analysis
-      localStorage.removeItem('waxvalue_has_data')
-      
-      // Clear cached data to force fresh analysis
-      setHasInitialized(false)
-      setSuggestions([])
-      localStorage.removeItem('waxvalue_analysis_progress')
-      
-      // Get session ID from localStorage
-      const sessionId = localStorage.getItem('waxvalue_session_id')
-      if (!sessionId) {
-        throw new Error('No session found. Please login first.')
-      }
-      
-      // Set importing state and start progress tracking
-      setProcessingProgress({
-        current: 0,
-        total: 0,
-        startTime: Date.now(),
-        estimatedTimeRemaining: 0,
-        isImporting: true
-      })
-      
-      // Start the analysis
-      const response = await fetch(`/api/backend/inventory/suggestions/stream?session_id=${sessionId}`)
-      
-      if (!response.ok) {
-        // Handle errors specially for local testing
-        const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-        
-        if (isLocalhost) {
-          // Silently handle all errors on localhost for UI testing
-          console.log(`Analysis failed with ${response.status} (${response.statusText}) - silently handled for UI testing mode`)
-          setProcessingProgress(prev => ({
-            ...prev,
-            isImporting: false
-          }))
-          setIsLoading(false)
-          localStorage.removeItem('waxvalue_analysis_progress')
-          return
-        }
-        
-        // In production, handle specific status codes
-        if (response.status === 401) {
-          throw new Error('Authentication failed. Please login again.')
-        } else if (response.status === 429) {
-          throw new Error('Too many requests. Please wait a moment and try again.')
-        }
-        
-        throw new Error(`Analysis failed: ${response.statusText}`)
-      }
-      
-      const reader = response.body?.getReader()
-      if (!reader) {
-        throw new Error('Failed to start analysis stream')
-      }
-      
-      const decoder = new TextDecoder()
-      let buffer = ''
-      
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-        
-        for (const line of lines) {
-          if (line.trim() === '') continue
-          
-          try {
-            const data = JSON.parse(line)
-            
-            if (data.type === 'progress') {
-              setProcessingProgress(prev => ({
-                ...prev,
-                current: data.current,
-                total: data.total,
-                estimatedTimeRemaining: data.estimatedTimeRemaining
-              }))
-            } else if (data.type === 'complete') {
-              setProcessingProgress(prev => ({
-                ...prev,
-                isImporting: false
-              }))
-              setIsLoading(false)
-              localStorage.removeItem('waxvalue_analysis_progress')
-              
-              // Refresh the suggestions
-              await fetchSuggestions()
-              return
-            }
-          } catch (e) {
-            console.warn('Failed to parse progress data:', line)
-          }
-        }
-      }
-      
-    } catch (error: any) {
-      console.error('Analysis failed:', error)
-      
-      // For localhost, silently handle errors for UI testing
-      const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-      
-      if (!isLocalhost) {
-        // Only show error in production
-        toast.error('Failed to run pricing analysis. Make sure you are connected to Discogs.')
-      } else {
-        // In local dev, just log to console (expected when testing with production session)
-        console.log('Pricing analysis failed (expected in local dev) - UI testing mode')
-      }
-      
-      setProcessingProgress(prev => ({
-        ...prev,
-        isImporting: false
-      }))
-      setIsLoading(false)
-      localStorage.removeItem('waxvalue_analysis_progress')
-    }
+  // Scans Discogs again, ignoring the results saved on the server
+  const handleSimulateSelection = useCallback(() => {
+    localStorage.removeItem('waxvalue_analysis_progress')
+    fetchSuggestions({ refresh: true })
   }, [fetchSuggestions]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Expose the simulate function to parent component
@@ -633,7 +580,15 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
   // fetchSuggestions function moved to line 239
 
   const filteredAndSortedSuggestions = useMemo(() => {
-    let filtered = suggestions.filter((suggestion) => {
+    // Applied rows are filtered and sorted by their earlier values, so they do not jump away
+    const rows = new Map(suggestions.map(s => [s.listingId, s]))
+    const positions = suggestions.map(s =>
+      appliedItems.has(s.listingId) && s.originalPrice !== undefined
+        ? { ...s, currentPrice: s.originalPrice, status: s.statusBeforeApply ?? s.status }
+        : s
+    )
+
+    let filtered = positions.filter((suggestion) => {
       if (!filters) return true
 
       // Show fairly priced filter (hide items within threshold when unchecked)
@@ -711,6 +666,11 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
         } else if (sortConfig.key === 'artist') {
           aValue = (a.artist?.name || a.artist || '').toString().toLowerCase()
           bValue = (b.artist?.name || b.artist || '').toString().toLowerCase()
+        } else if (sortConfig.key === 'copiesForSale') {
+          // Unknown counts go to the bottom whichever way the column is sorted
+          const unknown = sortConfig.direction === 'asc' ? Infinity : -1
+          aValue = a.copiesForSale ?? unknown
+          bValue = b.copiesForSale ?? unknown
         } else if (sortConfig.key === 'condition') {
           // Sort condition by quality: Mint → Near Mint → Very Good+ → Very Good → Good
           const conditionOrder: { [key: string]: number } = { 'M': 0, 'NM': 1, 'VG+': 2, 'VG': 3, 'G+': 4, 'G': 5 }
@@ -738,8 +698,8 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       })
     }
 
-    return filtered
-  }, [suggestions, filters, sortConfig, userSettings.minPriceChangeThreshold, adjustingListingId, adjustingOriginalSortValue])
+    return filtered.map(s => rows.get(s.listingId)!)
+  }, [suggestions, filters, sortConfig, userSettings.minPriceChangeThreshold, adjustingListingId, adjustingOriginalSortValue, appliedItems])
 
   // Calculate pricing statistics
   const pricingStats = useMemo(() => {
@@ -787,70 +747,68 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
     }
   }
 
-  const handleBulkApply = async () => {
-    if (selectedItems.size === 0) return
-    
-    try {
-      setIsApplying(true)
-      const listingIds = Array.from(selectedItems)
-      // Bulk apply starting for listings
-      
-      // Use the bulk apply API method
-      const result = await api.bulkApply(listingIds) as any
-      // Bulk apply result processed
-      
-      // Show success message
-      if (result.successful_updates > 0) {
-        toast.success(`Successfully applied ${result.successful_updates} price changes`)
-        
-        // STEP 1: Mark all successfully applied items (buttons turn green IMMEDIATELY)
-        setAppliedItems(prev => {
-          const newSet = new Set(prev)
-          listingIds.forEach(id => newSet.add(id))
-          return newSet
-        })
-        
-        // STEP 2: Store original prices for visual display (DON'T update currentPrice or status yet)
-        setSuggestions(prevSuggestions => 
-          prevSuggestions.map(s => 
-            listingIds.includes(s.listingId) 
-              ? { ...s, originalPrice: s.currentPrice }
-              : s
+  // Shows rows as applied at once, then records the new current price after a short pause
+  const markApplied = (sent: Map<number, number>) => {
+    setAppliedItems(prev => new Set([...Array.from(prev), ...Array.from(sent.keys())]))
+    setSuggestions(prevSuggestions =>
+      prevSuggestions.map(s => {
+        const price = sent.get(s.listingId)
+        return price === undefined
+          ? s
+          : { ...s, originalPrice: s.currentPrice, statusBeforeApply: s.status, suggestedPrice: price }
+      })
+    )
+    sent.forEach((price, listingId) => {
+      applyTimersRef.current.set(listingId, setTimeout(() => {
+        setSuggestions(prevSuggestions =>
+          prevSuggestions.map(s =>
+            s.listingId === listingId ? { ...s, currentPrice: price, status: 'fairly_priced' as const } : s
           )
         )
-        
-        // STEP 3: After 2000ms pause (user sees green buttons for 2 seconds), THEN update data and trigger re-sort
-        setTimeout(() => {
-        setSuggestions(prevSuggestions => 
-          prevSuggestions.map(s => {
-            if (listingIds.includes(s.listingId)) {
-              return {
-                ...s,
-                  currentPrice: s.suggestedPrice, // Update price - triggers re-sort
-                  status: 'fairly_priced' as const // Update status
-              }
-            }
-            return s
-          })
-        )
-        }, 2000)
+      }, 2000))
+    })
+  }
+
+  const handleBulkApply = async () => {
+    if (selectedItems.size === 0) return
+    if (Array.from(selectedItems).some(id => invalidPriceIds.has(id))) {
+      toast.error('Fix the invalid price before applying')
+      return
+    }
+
+    // Send the prices shown on screen. Rows already applied are skipped.
+    const items = suggestions
+      .filter(s => selectedItems.has(s.listingId) && !appliedItems.has(s.listingId))
+      .map(s => ({ listingId: s.listingId, newPrice: s.suggestedPrice }))
+    if (items.length === 0) return
+
+    try {
+      setIsApplying(true)
+      const result = await api.bulkApplyPrices(items) as any
+
+      const succeeded = new Set<number>(
+        (result.results ?? []).filter((r: any) => r.success).map((r: any) => r.listingId)
+      )
+      if (succeeded.size > 0) {
+        markApplied(new Map(
+          items.filter(i => succeeded.has(i.listingId)).map(i => [i.listingId, i.newPrice])
+        ))
+        toast.success(`Successfully applied ${succeeded.size} price changes`)
       }
-      
+
       if (result.errors > 0) {
         console.error('Bulk apply errors:', result.results)
         const failedItems = result.results?.filter((r: any) => !r.success) || []
-        const errorMsg = failedItems.length > 0 && failedItems[0].error 
-          ? failedItems[0].error 
+        const errorMsg = failedItems.length > 0 && failedItems[0].error
+          ? failedItems[0].error
           : 'Unknown error'
         toast.error(`${result.errors} items failed to update: ${errorMsg}`)
       }
-      
+
       // Clear selection after successful apply
       setSelectedItems(new Set())
       setIsSelectAll(false)
-      
-      // Don't refresh - keep rows visible with updated state
-      
+
     } catch (error: any) {
       console.error('Bulk apply failed:', error)
       toast.error(error.message || 'Failed to apply price changes')
@@ -859,7 +817,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
     }
   }
 
-  const handleSort = (key: 'currentPrice' | 'priceDelta' | 'priceDeltaReverse' | 'currentPriceHigh' | 'currentPriceLow' | 'artist' | 'condition' | 'status') => {
+  const handleSort = (key: 'currentPrice' | 'priceDelta' | 'priceDeltaReverse' | 'currentPriceHigh' | 'currentPriceLow' | 'artist' | 'condition' | 'status' | 'copiesForSale') => {
     setSortConfig(prevConfig => {
       if (prevConfig.key === key) {
         // Same column, toggle direction
@@ -877,61 +835,75 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
     })
   }
 
+  const setApplyingState = (listingId: number, applying: boolean) => {
+    setApplyingItems(prev => {
+      const newSet = new Set(prev)
+      if (applying) newSet.add(listingId)
+      else newSet.delete(listingId)
+      return newSet
+    })
+  }
+
   const handleApplyIndividual = async (listingId: number) => {
+    if (invalidPriceIds.has(listingId)) {
+      toast.error('Fix the invalid price before applying')
+      return
+    }
     try {
-      // Add this item to the applying set
-      setApplyingItems(prev => new Set(prev).add(listingId))
-      
+      setApplyingState(listingId, true)
+
       // Find the suggestion to get the suggested price
       const suggestion = suggestions.find(s => s.listingId === listingId)
       if (!suggestion) {
         throw new Error('Suggestion not found')
       }
-      
-      // Use the individual apply API method with the suggested price
+
       await api.applySuggestion(listingId, suggestion.suggestedPrice)
-      
-      // STEP 1: Mark as applied AND store original price (button turns green IMMEDIATELY)
-      // Visual display will use originalPrice to show old→new, but actual data doesn't change yet
-      setAppliedItems(prev => new Set(prev).add(listingId))
-      
-      // Store original price for visual display
-      setSuggestions(prevSuggestions => 
-        prevSuggestions.map(s => 
-          s.listingId === listingId 
-            ? { ...s, originalPrice: s.currentPrice }
-            : s
-        )
-      )
-      
-      // STEP 2: Show success message
-      toast.success(`Price updated to $${suggestion.suggestedPrice.toFixed(2)}`)
-      
-      // STEP 3: After 2000ms pause (user sees green button for 2 seconds), THEN update actual data and trigger re-sort
-      setTimeout(() => {
-      setSuggestions(prevSuggestions => 
-        prevSuggestions.map(s => 
-          s.listingId === listingId 
-            ? { 
-                ...s,
-                  currentPrice: s.suggestedPrice, // Update price - triggers re-sort
-                status: 'fairly_priced' as const // Update status
-              }
-            : s
-        )
-      )
-      }, 2000)
-      
+      markApplied(new Map([[listingId, suggestion.suggestedPrice]]))
+      toast.success(`Price updated to ${formatCurrency(suggestion.suggestedPrice, suggestion.currency)}`)
+
     } catch (error: any) {
       console.error('Apply error:', error)
       toast.error(error.message || 'Failed to apply price change')
     } finally {
-      // Remove this item from the applying set
-      setApplyingItems(prev => {
+      setApplyingState(listingId, false)
+    }
+  }
+
+  // Puts the Discogs listing back to the price it had before Apply
+  const handleUndoApply = async (listingId: number) => {
+    const suggestion = suggestions.find(s => s.listingId === listingId)
+    const previousPrice = suggestion?.originalPrice
+    if (!suggestion || previousPrice === undefined) return
+
+    try {
+      setApplyingState(listingId, true)
+      await api.applySuggestion(listingId, previousPrice)
+
+      clearTimeout(applyTimersRef.current.get(listingId))
+      setAppliedItems(prev => {
         const newSet = new Set(prev)
         newSet.delete(listingId)
         return newSet
       })
+      setSuggestions(prevSuggestions =>
+        prevSuggestions.map(s =>
+          s.listingId === listingId
+            ? {
+                ...s,
+                currentPrice: previousPrice,
+                originalPrice: undefined,
+                status: priceStatus(previousPrice, s.suggestedPrice),
+              }
+            : s
+        )
+      )
+      toast.success(`Price restored to ${formatCurrency(previousPrice, suggestion.currency)}`)
+    } catch (error: any) {
+      console.error('Undo error:', error)
+      toast.error(`Couldn't undo: ${error.message || 'the price was not changed back'}`)
+    } finally {
+      setApplyingState(listingId, false)
     }
   }
 
@@ -976,7 +948,8 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
     setEditedPrice('')
   }
 
-  const handlePriceAdjust = async (listingId: number, adjustment: number) => {
+  // Arrows pass an adjustment; typing in the price field passes the exact new price
+  const handlePriceAdjust = async (listingId: number, adjustment: number, typedPrice?: number) => {
     try {
       const suggestion = suggestions.find(s => s.listingId === listingId)
       if (!suggestion) return
@@ -999,7 +972,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
         setAdjustingOriginalSortValue(originalSortValue)
       }
 
-      const newSuggestedPrice = Math.max(0, suggestion.suggestedPrice + adjustment)
+      const newSuggestedPrice = typedPrice ?? Math.max(0, suggestion.suggestedPrice + adjustment)
       
       // Update the suggestion locally (optimistically)
       setSuggestions(prevSuggestions => 
@@ -1017,20 +990,14 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
         setAdjustingOriginalSortValue(null)
       }, 2000) // Clear after 2 seconds of no adjustments
       
-      toast.success(`Suggested price ${adjustment > 0 ? 'increased' : 'decreased'} by $${Math.abs(adjustment)}`)
-      
-      // Optionally sync with backend (non-blocking)
-      const sessionId = localStorage.getItem('waxvalue_session_id')
-      if (sessionId) {
-        fetch(`/api/backend/inventory/adjust-suggested-price?session_id=${sessionId}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ listingId, newSuggestedPrice }),
-        }).catch(err => {
-          console.warn('Failed to sync price adjustment to backend:', err)
-          // Silently fail - the local update already succeeded
-        })
-      }
+      showPriceAdjustToast(
+        typedPrice !== undefined
+          ? `Suggested price set to ${formatCurrency(typedPrice, suggestion.currency)}`
+          : `Suggested price ${adjustment > 0 ? 'increased' : 'decreased'} by $${Math.abs(adjustment)}`
+      )
+
+      saveSuggestedPrice(listingId, newSuggestedPrice)
+
     } catch (error) {
       console.error('Price adjustment error:', error)
       toast.error('Failed to adjust suggested price')
@@ -1375,7 +1342,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
             <div className="flex items-center space-x-3">
               <button
                 onClick={handleBulkApply}
-                disabled={isApplying}
+                disabled={isApplying || Array.from(selectedItems).some(id => invalidPriceIds.has(id))}
                 aria-label={`Apply suggested prices to ${selectedItems.size} selected item${selectedItems.size !== 1 ? 's' : ''}`}
                 title={`Apply suggested prices to ${selectedItems.size} selected item${selectedItems.size !== 1 ? 's' : ''}`}
                 className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200"
@@ -1447,6 +1414,23 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                       <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
                     </svg>
                   </button>
+                </th>
+                <th className="w-20 px-6 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                  <div className="flex items-center justify-end">
+                    <button
+                      onClick={() => handleSort('copiesForSale')}
+                      aria-label={`Sort by copies for sale ${sortConfig.key === 'copiesForSale' ? (sortConfig.direction === 'asc' ? '(ascending)' : '(descending)') : ''}`}
+                      title="Copies of this release for sale on Discogs, including yours"
+                      className="flex items-center gap-1 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
+                    >
+                      <span>FOR SALE</span>
+                      <svg className={`w-4 h-4 transition-transform ${
+                        sortConfig.key === 'copiesForSale' && sortConfig.direction === 'asc' ? 'rotate-180' : ''
+                      }`} fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
+                      </svg>
+                    </button>
+                  </div>
                 </th>
                 <th className="w-20 px-6 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                   <div className="flex items-center justify-end">
@@ -1590,6 +1574,11 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                       ))}
                     </div>
                   </td>
+                  <td className="w-20 px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100 text-right tabular-nums">
+                    {suggestion.copiesForSale ?? (
+                      <span className="text-gray-400 dark:text-gray-500" title="Not known yet. Refresh analysis to fetch it.">–</span>
+                    )}
+                  </td>
                   <td className="w-20 px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100 text-right">
                     <div className="flex flex-col items-end">
                       {appliedItems.has(suggestion.listingId) && suggestion.originalPrice ? (
@@ -1624,12 +1613,18 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                   </td>
                   <td className="w-20 px-6 py-4 whitespace-nowrap text-right">
                     <div className="flex items-center space-x-1 justify-end">
-                      <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                        {formatCurrency(suggestion.suggestedPrice, suggestion.currency)}
-                      </div>
+                      <EditableSuggestedPrice
+                        value={suggestion.suggestedPrice}
+                        currency={suggestion.currency}
+                        onCommit={(price) => handlePriceAdjust(suggestion.listingId, 0, price)}
+                        onInvalid={() => toast.error('Please enter a valid price')}
+                        onValidityChange={(valid) => setPriceValidity(suggestion.listingId, valid)}
+                        disabled={appliedItems.has(suggestion.listingId)}
+                      />
                       <div className="flex flex-col space-y-0.5 ml-2">
                         <button
                           onClick={() => handlePriceAdjust(suggestion.listingId, 1)}
+                          disabled={appliedItems.has(suggestion.listingId)}
                           className="p-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-md transition-all duration-300 min-h-[32px] min-w-[32px] flex items-center justify-center touch-manipulation hover:shadow-sm"
                           title="Increase by $1"
                           aria-label="Increase price by $1"
@@ -1640,6 +1635,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                         </button>
                         <button
                           onClick={() => handlePriceAdjust(suggestion.listingId, -1)}
+                          disabled={appliedItems.has(suggestion.listingId)}
                           className="p-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-md transition-all duration-300 min-h-[32px] min-w-[32px] flex items-center justify-center touch-manipulation hover:shadow-sm"
                           title="Decrease by $1"
                           aria-label="Decrease price by $1"
@@ -1655,7 +1651,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                         <div className="flex space-x-2">
                           <button
                             onClick={() => handleApplyIndividual(suggestion.listingId)}
-                            disabled={applyingItems.has(suggestion.listingId) || appliedItems.has(suggestion.listingId) || selectedItems.size > 0}
+                            disabled={applyingItems.has(suggestion.listingId) || appliedItems.has(suggestion.listingId) || selectedItems.size > 0 || invalidPriceIds.has(suggestion.listingId)}
                             aria-label="Apply suggested price to Discogs listing"
                             title="Apply suggested price to Discogs listing"
                             className={`inline-flex items-center justify-center px-3 py-1.5 border border-transparent text-xs font-medium rounded-md text-white focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:cursor-not-allowed transition-all duration-200 w-[72px] ${
@@ -1680,6 +1676,18 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                               </span>
                             ) : 'Apply'}
                           </button>
+                          {appliedItems.has(suggestion.listingId) && (
+                            <button
+                              type="button"
+                              onClick={() => handleUndoApply(suggestion.listingId)}
+                              disabled={applyingItems.has(suggestion.listingId)}
+                              aria-label="Undo and restore the previous price"
+                              title={`Undo: restore ${formatCurrency(suggestion.originalPrice ?? suggestion.currentPrice, suggestion.currency)}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600 hover:text-gray-900 dark:hover:text-gray-100 focus-visible:ring-2 focus-visible:ring-primary-500 disabled:opacity-50"
+                            >
+                              <ArrowUturnLeftIcon className="h-4 w-4" />
+                            </button>
+                          )}
                         </div>
                   </td>
                   </tr>
@@ -1788,6 +1796,10 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                        )}
                      </span>
                    ))}
+                   <span className="whitespace-nowrap" title="Copies of this release for sale on Discogs, including yours">
+                     <span className="text-gray-500 dark:text-gray-400">For sale:</span>{' '}
+                     <span className="text-gray-900 dark:text-gray-100">{suggestion.copiesForSale ?? '–'}</span>
+                   </span>
                  </div>
                </div>
               
@@ -1829,12 +1841,18 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                 <div className="text-right">
                   <div className="text-gray-500 dark:text-gray-400 mb-1">Suggested</div>
                   <div className="flex items-center justify-end gap-2">
-                    <div className="font-medium text-gray-900 dark:text-gray-100">
-                      {formatCurrency(suggestion.suggestedPrice, suggestion.currency)}
-                    </div>
+                    <EditableSuggestedPrice
+                      value={suggestion.suggestedPrice}
+                      currency={suggestion.currency}
+                      onCommit={(price) => handlePriceAdjust(suggestion.listingId, 0, price)}
+                      onInvalid={() => toast.error('Please enter a valid price')}
+                      onValidityChange={(valid) => setPriceValidity(suggestion.listingId, valid)}
+                      disabled={appliedItems.has(suggestion.listingId)}
+                    />
                     <div className="flex flex-col space-y-0.5">
                       <button
                         onClick={() => handlePriceAdjust(suggestion.listingId, 1)}
+                        disabled={appliedItems.has(suggestion.listingId)}
                         className="p-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-md transition-all duration-300 min-h-[24px] min-w-[24px] flex items-center justify-center touch-manipulation"
                         title="Increase by $1"
                         aria-label="Increase price by $1"
@@ -1845,6 +1863,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                       </button>
                       <button
                         onClick={() => handlePriceAdjust(suggestion.listingId, -1)}
+                        disabled={appliedItems.has(suggestion.listingId)}
                         className="p-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-md transition-all duration-300 min-h-[24px] min-w-[24px] flex items-center justify-center touch-manipulation"
                         title="Decrease by $1"
                         aria-label="Decrease price by $1"
@@ -1860,7 +1879,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
 
               <Button
                 onClick={() => handleApplyIndividual(suggestion.listingId)}
-                disabled={applyingItems.has(suggestion.listingId) || appliedItems.has(suggestion.listingId) || selectedItems.size > 0}
+                disabled={applyingItems.has(suggestion.listingId) || appliedItems.has(suggestion.listingId) || selectedItems.size > 0 || invalidPriceIds.has(suggestion.listingId)}
                 aria-label="Apply suggested price to Discogs listing"
                 title="Apply suggested price to Discogs listing"
                 variant="primary"
@@ -1884,6 +1903,18 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                   </span>
                 ) : 'Apply'}
               </Button>
+              {appliedItems.has(suggestion.listingId) && (
+                <button
+                  type="button"
+                  onClick={() => handleUndoApply(suggestion.listingId)}
+                  disabled={applyingItems.has(suggestion.listingId)}
+                  aria-label="Undo and restore the previous price"
+                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md py-2 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50"
+                >
+                  <ArrowUturnLeftIcon className="h-4 w-4" />
+                  Undo
+                </button>
+              )}
             </div>
             )
           })}

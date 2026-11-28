@@ -15,7 +15,9 @@ async function handleStream(request: NextRequest) {
       )
     }
     
-    const response = await fetch(buildBackendUrl(`inventory/suggestions/stream?session_id=${sessionId}`), {
+    const refresh = searchParams.get('refresh') === '1' ? '&refresh=1' : ''
+
+    const response = await fetch(buildBackendUrl(`inventory/suggestions/stream?session_id=${sessionId}${refresh}`), {
       method: 'GET',
       headers: {
         'Accept': 'text/event-stream',

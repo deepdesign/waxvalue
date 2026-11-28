@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from discogs_client import DiscogsOAuth, DiscogsClient
+from pricing import get_copies_for_sale, get_listing_currency, match_price_suggestion, record_applied_prices
 
 # Load environment variables
 load_dotenv()
@@ -158,6 +159,8 @@ class PriceSuggestion(BaseModel):
     title: str
     label: str
     imageUrl: str
+    currency: str = "USD"
+    copiesForSale: Optional[int] = None
 
 # Default strategies
 DEFAULT_STRATEGIES = [
@@ -608,7 +611,7 @@ async def get_dashboard_summary(session_id: str = None):
 
 # Inventory endpoints
 @app.get("/inventory/suggestions/stream")
-async def get_suggestions_stream(session_id: str = None):
+async def get_suggestions_stream(session_id: str = None, refresh: bool = False):
     """Get pricing suggestions for user's inventory with streaming progress updates"""
     from fastapi.responses import StreamingResponse
     import json
@@ -617,9 +620,9 @@ async def get_suggestions_stream(session_id: str = None):
     user = require_auth(session_id)
     require_discogs_auth(user)
     
-    # Check for existing complete cached data
+    # Check for existing complete cached data. A refresh asks for a new scan instead.
     session = session_manager.get_session(session_id)
-    cached_suggestions = session.get("suggestions", [])
+    cached_suggestions = [] if refresh else session.get("suggestions", [])
     analysis_complete = session.get("analysis_complete", None)
     
     # Backward compatibility: verify if existing suggestions are complete
@@ -664,7 +667,7 @@ async def get_suggestions_stream(session_id: str = None):
         return StreamingResponse(stream_cached(), media_type="text/event-stream")
     
     # Check if analysis is already running for this session (with timeout)
-    LOCK_TIMEOUT = 600  # 10 minutes
+    LOCK_TIMEOUT = 1800  # 30 minutes
     current_time = time.time()
     
     if session_id in analysis_lock:
@@ -786,6 +789,7 @@ async def get_suggestions_stream(session_id: str = None):
             # Cache for price suggestions by release_id to avoid duplicate API calls
             # This significantly speeds up analysis when you have multiple copies of the same release
             price_cache = {}
+            copies_cache = {}
             cache_hits = 0
             
             suggestions = []
@@ -844,44 +848,12 @@ async def get_suggestions_stream(session_id: str = None):
                     # The Discogs API returns price suggestions by condition (M, VG+, etc.)
                     # We need to find the condition that matches our listing
                     if price_suggestions and isinstance(price_suggestions, dict):
-                        # Get the listing condition to match against price suggestions
-                        listing_condition = listing.get("condition", "").upper()
-                        
-                        # Try to find a matching condition in the price suggestions
-                        suggested_price = None
-                        condition_used = None
-                        
-                        # Common condition mappings
-                        condition_mappings = {
-                            "MINT (M)": ["M", "Mint"],
-                            "NEAR MINT (NM OR M-)": ["NM", "Near Mint"],
-                            "VERY GOOD PLUS (VG+)": ["VG+", "Very Good Plus"],
-                            "VERY GOOD (VG)": ["VG", "Very Good"],
-                            "GOOD PLUS (G+)": ["G+", "Good Plus"],
-                            "GOOD (G)": ["G", "Good"],
-                            "FAIR (F)": ["F", "Fair"],
-                            "POOR (P)": ["P", "Poor"]
-                        }
-                        
-                        # Try to find matching condition
-                        for condition_key, search_terms in condition_mappings.items():
-                            if any(term in listing_condition for term in search_terms):
-                                # Look for this condition in price suggestions
-                                for condition, price_data in price_suggestions.items():
-                                    if any(term in condition.upper() for term in search_terms):
-                                        if isinstance(price_data, dict) and "value" in price_data:
-                                            suggested_price = float(price_data["value"])
-                                            condition_used = condition
-                                            break
-                                break
-                        
-                        # If no specific condition match, try to use any available suggestion
-                        if suggested_price is None and price_suggestions:
-                            for condition, price_data in price_suggestions.items():
-                                if isinstance(price_data, dict) and "value" in price_data:
-                                    suggested_price = float(price_data["value"])
-                                    condition_used = condition
-                                    break
+                        # Use only the suggestion for exactly this grade, in the same currency
+                        suggested_price, condition_used = match_price_suggestion(
+                            price_suggestions,
+                            listing.get("condition", ""),
+                            get_listing_currency(listing),
+                        )
                         
                         if suggested_price is not None:
                             # Determine status
@@ -934,7 +906,7 @@ async def get_suggestions_stream(session_id: str = None):
                             basis_simple = condition_used.split("(")[-1].replace(")", "").strip() if "(" in condition_used else condition_used
                             
                             # Get currency from listing or default to USD
-                            raw_currency = listing.get("currency", "USD")
+                            raw_currency = get_listing_currency(listing) or "USD"
                             supported_currencies = ["USD", "GBP", "EUR", "CAD", "AUD", "JPY", "CHF", "MXN", "BRL", "NZD", "SEK", "ZAR"]
                             currency = raw_currency if raw_currency in supported_currencies else "USD"
                             
@@ -955,7 +927,8 @@ async def get_suggestions_stream(session_id: str = None):
                                 artist=artist,
                                 title=title,
                                 label=label,
-                                imageUrl=image_url
+                                imageUrl=image_url,
+                                copiesForSale=get_copies_for_sale(client, release_id, copies_cache)
                             )
                             suggestions.append(suggestion)
                             
@@ -1106,6 +1079,7 @@ async def get_suggestions(session_id: str = None):
         
         # Cache for price suggestions by release_id
         price_cache = {}
+        copies_cache = {}
         cache_hits = 0
         
         # Process all for-sale items
@@ -1152,44 +1126,12 @@ async def get_suggestions(session_id: str = None):
                 # The Discogs API returns price suggestions by condition (M, VG+, etc.)
                 # We need to find the condition that matches our listing
                 if price_suggestions and isinstance(price_suggestions, dict):
-                    # Get the listing condition to match against price suggestions
-                    listing_condition = listing.get("condition", "").upper()
-                    
-                    # Try to find a matching condition in the price suggestions
-                    suggested_price = None
-                    condition_used = None
-                    
-                    # Common condition mappings
-                    condition_mappings = {
-                        "MINT (M)": ["M", "Mint"],
-                        "NEAR MINT (NM OR M-)": ["NM", "Near Mint"],
-                        "VERY GOOD PLUS (VG+)": ["VG+", "Very Good Plus"],
-                        "VERY GOOD (VG)": ["VG", "Very Good"],
-                        "GOOD PLUS (G+)": ["G+", "Good Plus"],
-                        "GOOD (G)": ["G", "Good"],
-                        "FAIR (F)": ["F", "Fair"],
-                        "POOR (P)": ["P", "Poor"]
-                    }
-                    
-                    # Try to find matching condition
-                    for condition_key, search_terms in condition_mappings.items():
-                        if any(term in listing_condition for term in search_terms):
-                            # Look for this condition in price suggestions
-                            for condition, price_data in price_suggestions.items():
-                                if any(term in condition.upper() for term in search_terms):
-                                    if isinstance(price_data, dict) and "value" in price_data:
-                                        suggested_price = float(price_data["value"])
-                                        condition_used = condition
-                                        break
-                            break
-                    
-                    # If no specific condition match, try to use any available suggestion
-                    if suggested_price is None and price_suggestions:
-                        for condition, price_data in price_suggestions.items():
-                            if isinstance(price_data, dict) and "value" in price_data:
-                                suggested_price = float(price_data["value"])
-                                condition_used = condition
-                                break
+                    # Use only the suggestion for exactly this grade, in the same currency
+                    suggested_price, condition_used = match_price_suggestion(
+                        price_suggestions,
+                        listing.get("condition", ""),
+                        get_listing_currency(listing),
+                    )
                     
                     if suggested_price is not None:
                         # Determine status
@@ -1249,7 +1191,7 @@ async def get_suggestions(session_id: str = None):
                         
                         # Get currency from listing or default to USD
                         # Validate currency is supported by Discogs API
-                        raw_currency = listing.get("currency", "USD")
+                        raw_currency = get_listing_currency(listing) or "USD"
                         supported_currencies = ["USD", "GBP", "EUR", "CAD", "AUD", "JPY", "CHF", "MXN", "BRL", "NZD", "SEK", "ZAR"]
                         currency = raw_currency if raw_currency in supported_currencies else "USD"
                         
@@ -1270,7 +1212,8 @@ async def get_suggestions(session_id: str = None):
                                 artist=artist,
                                 title=title,
                                 label=label,
-                                imageUrl=image_url
+                                imageUrl=image_url,
+                                copiesForSale=get_copies_for_sale(client, release_id, copies_cache)
                             )
                         suggestions.append(suggestion)
                         logger.info(f"Added suggestion for listing {listing_id}: ${current_price} -> ${suggested_price} ({status})")
@@ -1495,6 +1438,9 @@ async def adjust_suggested_price(request: dict, session_id: str = None):
     return {"success": True, "message": f"Suggested price updated to ${new_suggested_price:.2f}"}
 
 # Inventory action endpoints
+def is_valid_price(price) -> bool:
+    return isinstance(price, (int, float)) and not isinstance(price, bool) and price > 0
+
 @app.post("/inventory/apply/{listing_id}")
 async def apply_price_suggestion(listing_id: int, listing_data: dict, session_id: str = None):
     """Apply a price suggestion to a listing"""
@@ -1503,8 +1449,8 @@ async def apply_price_suggestion(listing_id: int, listing_data: dict, session_id
     
     new_price = listing_data.get("newPrice")
     
-    if not new_price:
-        raise HTTPException(status_code=400, detail="New price is required")
+    if not is_valid_price(new_price):
+        raise HTTPException(status_code=400, detail="A price above zero is required")
     
     try:
         # Initialize Discogs client
@@ -1572,6 +1518,10 @@ async def apply_price_suggestion(listing_id: int, listing_data: dict, session_id
         
         logs.append(log_entry)
         session_manager.update_session_data(session_id, "logs", logs)
+        session_manager.update_session_data(
+            session_id, "suggestions",
+            record_applied_prices(session.get("suggestions", []), {listing_id: new_price}),
+        )
         
         return {"message": "Price updated successfully", "listing": result}
         
@@ -1585,9 +1535,15 @@ async def bulk_apply_price_suggestions(request: dict, session_id: str = None):
     user = require_auth(session_id)
     require_discogs_auth(user)
     
-    listing_ids = request.get("listingIds", [])
-    if not listing_ids:
-        raise HTTPException(status_code=400, detail="No listing IDs provided")
+    # Each item carries the price the user saw on screen, so edits are always respected
+    items = request.get("items") or []
+    if not items or not all(
+        isinstance(item, dict) and item.get("listingId") and is_valid_price(item.get("newPrice"))
+        for item in items
+    ):
+        raise HTTPException(status_code=400, detail="Each listing needs a price above zero")
+    prices = {item["listingId"]: item["newPrice"] for item in items}
+    listing_ids = list(prices)
     
     try:
         # Initialize Discogs client
@@ -1605,24 +1561,11 @@ async def bulk_apply_price_suggestions(request: dict, session_id: str = None):
         successful_updates = 0
         errors = 0
         
-        # Get current suggestions from session
         session = session_manager.get_session(session_id)
-        suggestions = session.get("suggestions", [])
         
         for listing_id in listing_ids:
             try:
-                # Find the suggestion for this listing
-                suggestion = next((s for s in suggestions if s.get("listingId") == listing_id), None)
-                if not suggestion:
-                    results.append({"listingId": listing_id, "success": False, "error": "Suggestion not found"})
-                    errors += 1
-                    continue
-                
-                new_price = suggestion.get("suggestedPrice")
-                if not new_price:
-                    results.append({"listingId": listing_id, "success": False, "error": "No suggested price"})
-                    errors += 1
-                    continue
+                new_price = prices[listing_id]
                 
                 # Update the listing on Discogs
                 logger.info(f"Bulk apply: Attempting to update listing {listing_id} with price {new_price}")
@@ -1633,9 +1576,7 @@ async def bulk_apply_price_suggestions(request: dict, session_id: str = None):
                 if status_code in [200, 201, 204]:
                     results.append({"listingId": listing_id, "success": True, "newPrice": new_price})
                     successful_updates += 1
-                    
-                    # Remove this suggestion from the session since it's been applied
-                    suggestions = [s for s in suggestions if s.get("listingId") != listing_id]
+
                 else:
                     error_msg = f"Discogs API returned {status_code}: {result}"
                     logger.error(f"Bulk apply failed for listing {listing_id}: {error_msg}")
@@ -1646,9 +1587,6 @@ async def bulk_apply_price_suggestions(request: dict, session_id: str = None):
                 logger.error(f"Error applying price for listing {listing_id}: {e}")
                 results.append({"listingId": listing_id, "success": False, "error": str(e)})
                 errors += 1
-        
-        # Update session with remaining suggestions
-        session_manager.update_session_data(session_id, "suggestions", suggestions)
         
         # Log the bulk operation
         logs = session.get("logs", [])
@@ -1667,6 +1605,11 @@ async def bulk_apply_price_suggestions(request: dict, session_id: str = None):
         
         logs.append(log_entry)
         session_manager.update_session_data(session_id, "logs", logs)
+        applied = {r["listingId"]: r["newPrice"] for r in results if r["success"]}
+        session_manager.update_session_data(
+            session_id, "suggestions",
+            record_applied_prices(session.get("suggestions", []), applied),
+        )
         
         return {
             "message": f"Bulk apply completed: {successful_updates} successful, {errors} errors",

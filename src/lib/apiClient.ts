@@ -171,6 +171,15 @@ export class ApiClient {
     });
   }
 
+  // Applies exactly the prices given, so on-screen edits are respected
+  async bulkApplyPrices(items: { listingId: number; newPrice: number }[]) {
+    const sessionId = localStorage.getItem('waxvalue_session_id');
+    return this.request(`/inventory/bulk-apply?session_id=${sessionId}`, {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    });
+  }
+
   async bulkDecline(listingIds: number[]) {
     return this.request('/inventory/bulk-decline', {
       method: 'POST',

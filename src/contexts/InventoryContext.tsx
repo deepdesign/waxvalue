@@ -9,11 +9,14 @@ export interface PriceSuggestion {
   suggestedPrice: number
   originalSuggestedPrice: number
   originalPrice?: number
+  statusBeforeApply?: string
   currency: string
   basis: string
   status: string
   strategy: string
   condition: string
+  /** Copies of the release listed on Discogs, including this one */
+  copiesForSale?: number | null
   artist: { name: string }
   title: string
   label: string
@@ -23,7 +26,7 @@ export interface PriceSuggestion {
 }
 
 interface SortConfig {
-  key: 'currentPrice' | 'priceDelta' | 'priceDeltaReverse' | 'currentPriceHigh' | 'currentPriceLow' | 'artist' | 'condition' | 'status' | null
+  key: 'currentPrice' | 'priceDelta' | 'priceDeltaReverse' | 'currentPriceHigh' | 'currentPriceLow' | 'artist' | 'condition' | 'status' | 'copiesForSale' | null
   direction: 'asc' | 'desc'
 }
 
