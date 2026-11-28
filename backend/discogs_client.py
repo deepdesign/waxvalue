@@ -8,6 +8,7 @@ This module provides a proper interface to the Discogs API with:
 - Error handling for API responses
 """
 
+import threading
 import time
 import requests
 import requests_oauthlib
@@ -20,109 +21,40 @@ from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
-# Discogs allows 60 signed-in requests in any minute
-LOW_REQUESTS_LEFT = 5
-LOW_REQUESTS_PAUSE_SECONDS = 1.5
+# Discogs allows 60 signed-in requests in any minute. A short burst followed by an even
+# pace keeps the most sent in any 60 seconds at REQUEST_BURST + 60 * REQUESTS_PER_SECOND.
+REQUEST_BURST = 5
+REQUESTS_PER_SECOND = 0.9
+# If Discogs still refuses, try again this often for about a minute
+LIMIT_RETRY_SECONDS = 10
+LIMIT_RETRIES = 6
 
-class TokenBucketRateLimiter:
-    """
-    Token bucket rate limiter for Discogs API calls
-    Based on the Stack Overflow rate limiting patterns
-    """
-    
-    def __init__(self, capacity: int = 60, refill_rate: float = 1.0, 
-                 bucket_file: str = "discogs_rate_limit.json"):
-        """
-        Initialize token bucket rate limiter
-        
-        Args:
-            capacity: Maximum number of tokens (requests) allowed
-            refill_rate: Tokens added per second
-            bucket_file: File to persist bucket state
-        """
-        self.capacity = capacity
-        self.refill_rate = refill_rate
-        self.bucket_file = bucket_file
-        self.tokens = capacity
-        self.last_refill = time.time()
-        self._load_state()
-    
-    def _load_state(self):
-        """Load bucket state from file if it exists"""
-        try:
-            if os.path.exists(self.bucket_file):
-                with open(self.bucket_file, 'r') as f:
-                    data = json.load(f)
-                    self.tokens = data.get('tokens', self.capacity)
-                    self.last_refill = data.get('last_refill', time.time())
-                    logger.debug(f"Loaded rate limiter state: {self.tokens} tokens")
-        except Exception as e:
-            logger.warning(f"Failed to load rate limiter state: {e}")
-            self.tokens = self.capacity
-            self.last_refill = time.time()
-    
-    def _save_state(self):
-        """Save bucket state to file"""
-        try:
-            data = {
-                'tokens': self.tokens,
-                'last_refill': self.last_refill
-            }
-            with open(self.bucket_file, 'w') as f:
-                json.dump(data, f)
-        except Exception as e:
-            logger.warning(f"Failed to save rate limiter state: {e}")
-    
-    def _refill_tokens(self):
-        """Refill tokens based on elapsed time"""
-        now = time.time()
-        elapsed = now - self.last_refill
-        tokens_to_add = elapsed * self.refill_rate
-        
-        if tokens_to_add > 0:
-            self.tokens = min(self.capacity, self.tokens + tokens_to_add)
-            self.last_refill = now
-            self._save_state()
-    
-    def acquire_token(self, timeout: float = 60.0) -> bool:
-        """
-        Try to acquire a token (make a request)
-        
-        Args:
-            timeout: Maximum time to wait for a token
-            
-        Returns:
-            True if token acquired, False if timeout
-        """
-        start_time = time.time()
-        
-        while time.time() - start_time < timeout:
-            self._refill_tokens()
-            
-            if self.tokens >= 1:
-                self.tokens -= 1
-                self._save_state()
-                logger.debug(f"Token acquired. Remaining: {self.tokens}")
-                return True
-            
-            # Wait a bit before checking again
-            time.sleep(0.1)
-        
-        logger.warning("Rate limiter timeout - no tokens available")
-        return False
-    
-    def wait_for_token(self, timeout: float = 60.0):
-        """
-        Wait for a token to become available
-        
-        Args:
-            timeout: Maximum time to wait
-            
-        Raises:
-            DiscogsRateLimitError: If timeout exceeded
-        """
-        if not self.acquire_token(timeout):
-            raise DiscogsRateLimitError(f"Rate limit exceeded. No tokens available within {timeout} seconds")
+class RequestPacer:
+    """Spaces out requests. Every client shares one, so scans and page loads queue together."""
+
+    def __init__(self, burst: int = REQUEST_BURST, per_second: float = REQUESTS_PER_SECOND,
+                 clock=time.monotonic, sleep=time.sleep):
+        self.burst = burst
+        self.per_second = per_second
+        self._clock = clock
+        self._sleep = sleep
+        self._tokens = float(burst)
+        self._last = clock()
+        self._lock = threading.Lock()
+
+    def wait(self) -> None:
+        """Block the calling thread until it is its turn."""
+        with self._lock:
+            now = self._clock()
+            self._tokens = min(self.burst, self._tokens + (now - self._last) * self.per_second)
+            self._last = now
+            # Going below zero books a later turn, so callers are served in order
+            self._tokens -= 1
+            delay = max(0.0, -self._tokens / self.per_second)
+        if delay:
+            self._sleep(delay)
+
+request_pacer = RequestPacer()
 
 class DiscogsRateLimitError(Exception):
     """Raised when Discogs API rate limit is exceeded"""
@@ -160,13 +92,6 @@ class DiscogsClient:
         self.access_token = access_token
         self.access_token_secret = access_token_secret
         
-        # Rate limiting with token bucket
-        self.rate_limiter = TokenBucketRateLimiter(
-            capacity=60,  # 60 requests per minute
-            refill_rate=1.0,  # 1 request per second
-            bucket_file="discogs_rate_limit.json"
-        )
-        
         # Setup OAuth session
         self._setup_oauth_session()
     
@@ -192,18 +117,8 @@ class DiscogsClient:
         })
     
     def _handle_rate_limit(self):
-        """Handle rate limiting using token bucket algorithm"""
-        try:
-            self.rate_limiter.wait_for_token(timeout=60.0)
-        except DiscogsRateLimitError as e:
-            logger.error(f"Rate limit exceeded: {e}")
-            raise
-    
-    def _ease_off(self, response) -> None:
-        """Pause briefly when Discogs says few requests are left in the current minute."""
-        remaining = response.headers.get('X-Discogs-Ratelimit-Remaining')
-        if remaining is not None and remaining.isdigit() and int(remaining) <= LOW_REQUESTS_LEFT:
-            time.sleep(LOW_REQUESTS_PAUSE_SECONDS)
+        """Wait for this request's turn"""
+        request_pacer.wait()
 
     def _make_request(self, method: str, endpoint: str, **kwargs) -> Dict[str, Any]:
         """
@@ -229,15 +144,14 @@ class DiscogsClient:
         try:
             response = self.session.request(method, url, **kwargs)
             
-            # Handle rate limiting
-            if response.status_code == 429:
-                retry_after = int(response.headers.get('Retry-After', 60))
-                logger.warning(f"Rate limit exceeded. Waiting {retry_after} seconds")
-                time.sleep(retry_after)
-                # Retry the request
+            # Refused for being too frequent: try again shortly
+            retries = 0
+            while response.status_code == 429 and retries < LIMIT_RETRIES:
+                retries += 1
+                logger.warning(f"Discogs limit reached. Trying again in {LIMIT_RETRY_SECONDS} seconds")
+                time.sleep(LIMIT_RETRY_SECONDS)
+                self._handle_rate_limit()
                 response = self.session.request(method, url, **kwargs)
-            
-            self._ease_off(response)
 
             # Handle authentication errors
             if response.status_code == 401:
@@ -376,13 +290,6 @@ class DiscogsClient:
                 
                 # Make the POST request to update the listing (Discogs uses POST for edits)
                 self._handle_rate_limit()  # Respect rate limiting
-                
-                # Try to get the listing first to ensure it exists
-                try:
-                    test_listing = self.session.get(f"{self.BASE_URL}{endpoint}")
-                    logger.info(f"Test GET listing response: {test_listing.status_code}")
-                except Exception as test_error:
-                    logger.error(f"Could not fetch listing for testing: {test_error}")
                 
                 response = self.session.post(f"{self.BASE_URL}{endpoint}", json=data)
                 

@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 from typing import Dict, Any, Optional
 import logging
 
@@ -19,6 +20,7 @@ class SessionManager:
         
         self.sessions_file = sessions_file
         self.sessions: Dict[str, Dict[str, Any]] = {}
+        self._save_lock = threading.Lock()
         self.load_sessions()
     
     def load_sessions(self):
@@ -40,12 +42,15 @@ class SessionManager:
     def save_sessions(self):
         """Save sessions to file"""
         try:
-            with open(self.sessions_file, 'w') as f:
-                json.dump(self.sessions, f, indent=2)
+            with self._save_lock:
+                # Build the text first, so a failure cannot leave a half-written file
+                content = json.dumps(self.sessions, indent=2)
+                with open(self.sessions_file, 'w') as f:
+                    f.write(content)
             logger.debug(f"Saved {len(self.sessions)} sessions to {self.sessions_file}")
         except Exception as e:
             logger.error(f"Error saving sessions: {e}")
-    
+
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
         """Get session data"""
         return self.sessions.get(session_id)

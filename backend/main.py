@@ -232,7 +232,7 @@ def get_current_user(session_id: str) -> Optional[User]:
 
 # Auth endpoints
 @app.get("/auth/me")
-async def get_current_user_endpoint(session_id: str = None):
+def get_current_user_endpoint(session_id: str = None):
     """Get current user info"""
     if not session_id:
         raise HTTPException(status_code=401, detail="Session required")
@@ -244,7 +244,7 @@ async def get_current_user_endpoint(session_id: str = None):
     return user
 
 @app.post("/auth/login")
-async def login(credentials: dict, session_id: str = None):
+def login(credentials: dict, session_id: str = None):
     """Login user (creates session)"""
     email = credentials.get("email")
     password = credentials.get("password")
@@ -280,7 +280,7 @@ async def login(credentials: dict, session_id: str = None):
     }
 
 @app.post("/auth/setup")
-async def setup_auth(setup_data: dict = None, session_id: str = None):
+def setup_auth(setup_data: dict = None, session_id: str = None):
     """Initialize OAuth flow with Discogs - optionally stores tokens in session if session_id provided"""
     consumer_key = os.getenv("DISCOGS_CONSUMER_KEY")
     consumer_secret = os.getenv("DISCOGS_CONSUMER_SECRET")
@@ -338,7 +338,7 @@ async def setup_auth(setup_data: dict = None, session_id: str = None):
         raise HTTPException(status_code=500, detail=f"Failed to initialize OAuth: {str(e)}")
 
 @app.post("/auth/verify")
-async def verify_auth(verification: dict, session_id: str = None):
+def verify_auth(verification: dict, session_id: str = None):
     """Verify OAuth authorization and get user access tokens"""
     logger.info(f"Verify auth called with session_id: {session_id[:10] if session_id else 'None'}...")
     
@@ -472,7 +472,7 @@ async def verify_auth(verification: dict, session_id: str = None):
         raise HTTPException(status_code=400, detail=f"OAuth verification failed: {str(e)}")
 
 @app.post("/auth/disconnect")
-async def disconnect_auth(session_id: str = None):
+def disconnect_auth(session_id: str = None):
     """Disconnect Discogs account"""
     if not session_id:
         raise HTTPException(status_code=400, detail="Session ID required")
@@ -497,7 +497,7 @@ async def disconnect_auth(session_id: str = None):
 
 # Dashboard endpoints
 @app.get("/inventory/count")
-async def get_inventory_count(session_id: str = None):
+def get_inventory_count(session_id: str = None):
     """Get count of For Sale items in user's inventory - instant from profile"""
     user = require_auth(session_id)
     require_discogs_auth(user)
@@ -539,7 +539,7 @@ async def get_inventory_count(session_id: str = None):
         raise HTTPException(status_code=500, detail=f"Failed to get inventory count: {str(e)}")
 
 @app.get("/dashboard/summary")
-async def get_dashboard_summary(session_id: str = None):
+def get_dashboard_summary(session_id: str = None):
     """Get dashboard summary with real data"""
     user = require_auth(session_id)
     require_discogs_auth(user)
@@ -608,7 +608,7 @@ async def get_dashboard_summary(session_id: str = None):
 
 # Inventory endpoints
 @app.get("/inventory/suggestions/stream")
-async def get_suggestions_stream(session_id: str = None, refresh: bool = False):
+def get_suggestions_stream(session_id: str = None, refresh: bool = False):
     """Get pricing suggestions for user's inventory with streaming progress updates"""
     from fastapi.responses import StreamingResponse
     import json
@@ -928,7 +928,7 @@ async def get_suggestions_stream(session_id: str = None, refresh: bool = False):
     return StreamingResponse(follow(scan), media_type="text/event-stream")
 
 @app.get("/inventory/suggestions")
-async def get_suggestions(session_id: str = None):
+def get_suggestions(session_id: str = None):
     """Get pricing suggestions for user's inventory (returns cached if available)"""
     user = require_auth(session_id)
     require_discogs_auth(user)
@@ -1198,7 +1198,7 @@ async def get_suggestions(session_id: str = None):
 
 # Strategy endpoints
 @app.get("/strategies")
-async def get_strategies(session_id: str = None):
+def get_strategies(session_id: str = None):
     """Get all strategies"""
     user = require_auth(session_id)
     session = session_manager.get_session(session_id)
@@ -1212,7 +1212,7 @@ async def get_strategies(session_id: str = None):
     }
 
 @app.post("/strategies")
-async def create_strategy(strategy_data: dict, session_id: str = None):
+def create_strategy(strategy_data: dict, session_id: str = None):
     """Create a new custom strategy"""
     user = require_auth(session_id)
     session = session_manager.get_session(session_id)
@@ -1239,14 +1239,14 @@ async def create_strategy(strategy_data: dict, session_id: str = None):
 
 # Settings endpoints
 @app.get("/settings")
-async def get_settings(session_id: str = None):
+def get_settings(session_id: str = None):
     """Get user settings"""
     user = require_auth(session_id)
     session = session_manager.get_session(session_id)
     return session["settings"]
 
 @app.put("/settings")
-async def update_settings(settings: dict, session_id: str = None):
+def update_settings(settings: dict, session_id: str = None):
     """Update user settings"""
     user = require_auth(session_id)
     session = session_manager.get_session(session_id)
@@ -1260,7 +1260,7 @@ async def update_settings(settings: dict, session_id: str = None):
 
 # Item strategies endpoints
 @app.get("/inventory/item-strategies")
-async def get_item_strategies(session_id: str = None):
+def get_item_strategies(session_id: str = None):
     """Get item-specific strategies"""
     user = require_auth(session_id)
     session = session_manager.get_session(session_id)
@@ -1351,7 +1351,7 @@ async def recalculate_item_price(session_id: str, listing_id: int, strategy: dic
         logger.error(f"Error recalculating item price: {e}")
 
 @app.post("/inventory/adjust-suggested-price")
-async def adjust_suggested_price(request: dict, session_id: str = None):
+def adjust_suggested_price(request: dict, session_id: str = None):
     """Adjust suggested price for a specific item"""
     user = require_auth(session_id)
     session = session_manager.get_session(session_id)
@@ -1385,7 +1385,7 @@ def is_valid_price(price) -> bool:
     return isinstance(price, (int, float)) and not isinstance(price, bool) and price > 0
 
 @app.post("/inventory/apply/{listing_id}")
-async def apply_price_suggestion(listing_id: int, listing_data: dict, session_id: str = None):
+def apply_price_suggestion(listing_id: int, listing_data: dict, session_id: str = None):
     """Apply a price suggestion to a listing"""
     user = require_auth(session_id)
     require_discogs_auth(user)
@@ -1473,7 +1473,7 @@ async def apply_price_suggestion(listing_id: int, listing_data: dict, session_id
         raise HTTPException(status_code=500, detail=f"Failed to update listing: {str(e)}")
 
 @app.post("/inventory/bulk-apply")
-async def bulk_apply_price_suggestions(request: dict, session_id: str = None):
+def bulk_apply_price_suggestions(request: dict, session_id: str = None):
     """Apply price suggestions to multiple listings"""
     user = require_auth(session_id)
     require_discogs_auth(user)
@@ -1566,7 +1566,7 @@ async def bulk_apply_price_suggestions(request: dict, session_id: str = None):
         raise HTTPException(status_code=500, detail=f"Failed to apply price suggestions: {str(e)}")
 
 @app.post("/inventory/decline/{listing_id}")
-async def decline_price_suggestion(listing_id: int, session_id: str = None):
+def decline_price_suggestion(listing_id: int, session_id: str = None):
     """Decline a price suggestion"""
     user = require_auth(session_id)
     
@@ -1599,7 +1599,7 @@ async def decline_price_suggestion(listing_id: int, session_id: str = None):
 
 # Logs endpoints
 @app.get("/user/profile")
-async def get_user_profile(session_id: str = None):
+def get_user_profile(session_id: str = None):
     """Get user's Discogs profile information"""
     user = require_auth(session_id)
     require_discogs_auth(user)
@@ -1645,7 +1645,7 @@ async def get_user_profile(session_id: str = None):
         raise HTTPException(status_code=500, detail=f"Failed to get user profile: {str(e)}")
 
 @app.post("/auth/refresh-avatar")
-async def refresh_avatar(session_id: str = None):
+def refresh_avatar(session_id: str = None):
     """Refresh user's avatar from Discogs and update session"""
     user = require_auth(session_id)
     require_discogs_auth(user)
@@ -1691,7 +1691,7 @@ async def refresh_avatar(session_id: str = None):
         raise HTTPException(status_code=500, detail=f"Failed to refresh avatar: {str(e)}")
 
 @app.get("/logs")
-async def get_logs(session_id: str = None):
+def get_logs(session_id: str = None):
     """Get run logs"""
     user = require_auth(session_id)
     session = session_manager.get_session(session_id)

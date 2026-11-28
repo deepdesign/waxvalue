@@ -47,6 +47,7 @@ class Scan:
 
 
 _scans: Dict[str, Scan] = {}
+_start_lock = threading.Lock()
 
 
 def running_scan(session_id: str) -> Optional[Scan]:
@@ -67,10 +68,11 @@ def _run(events: Iterable[str], scan: Scan) -> None:
 
 def start_or_join(session_id: str, make_events: Callable[[], Iterable[str]]) -> Scan:
     """Return the session's running scan, starting one if there is none."""
-    scan = running_scan(session_id)
-    if scan is None:
-        scan = _scans[session_id] = Scan()
-        threading.Thread(target=_run, args=(make_events(), scan), daemon=True).start()
+    with _start_lock:
+        scan = running_scan(session_id)
+        if scan is None:
+            scan = _scans[session_id] = Scan()
+            threading.Thread(target=_run, args=(make_events(), scan), daemon=True).start()
     return scan
 
 
