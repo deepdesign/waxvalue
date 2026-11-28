@@ -8,10 +8,15 @@ import os
 def create_env_file():
     """Create .env file with Discogs credentials"""
     
-    # Your Discogs application credentials
+    # Discogs application credentials come from the environment, never from source
+    required = ('DISCOGS_CONSUMER_KEY', 'DISCOGS_CONSUMER_SECRET')
+    missing = [name for name in required if not os.environ.get(name)]
+    if missing:
+        raise SystemExit(f"ERROR: set {', '.join(missing)} before running this script")
+
     credentials = {
-        'DISCOGS_CONSUMER_KEY': 'WDwjaxApILXXiTrTBbpB',
-        'DISCOGS_CONSUMER_SECRET': 'sRLerNInpEQEGTjUuhltwpVOhIJjnbVO',
+        'DISCOGS_CONSUMER_KEY': os.environ['DISCOGS_CONSUMER_KEY'],
+        'DISCOGS_CONSUMER_SECRET': os.environ['DISCOGS_CONSUMER_SECRET'],
         'USER_AGENT': 'WaxValue/1.0 +http://localhost:3000',
         'RATE_LIMIT_SECONDS': '1.2',
         'MAX_RETRIES': '3',
@@ -30,8 +35,6 @@ def create_env_file():
     
     print("SUCCESS: .env file created successfully!")
     print("Your Discogs credentials are now configured:")
-    print(f"   Consumer Key: {credentials['DISCOGS_CONSUMER_KEY']}")
-    print(f"   Consumer Secret: {credentials['DISCOGS_CONSUMER_SECRET']}")
     print("\nYou can now start your backend server!")
     print("   Run: python main.py")
 

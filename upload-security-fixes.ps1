@@ -50,7 +50,7 @@ Write-Host "   Secured API route uploaded!" -ForegroundColor Green
 Write-Host ""
 Write-Host "=== Next Steps ===" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "1. SSH to your VPS (you'll be prompted for key passphrase: Babylon1!):" -ForegroundColor Yellow
+Write-Host "1. SSH to your VPS (you'll be prompted for key passphrase (from your password manager)):" -ForegroundColor Yellow
 Write-Host "   .\connect-to-vps.ps1" -ForegroundColor White
 Write-Host "   OR: $SSH_EXE -i `"$SSH_KEY`" $SERVER" -ForegroundColor White
 Write-Host ""
@@ -67,5 +67,5 @@ Write-Host ""
 Write-Host "=== Done! ===" -ForegroundColor Green
 Write-Host ""
 Write-Host "Note: When connecting via SSH, you'll be asked for:" -ForegroundColor Gray
-Write-Host "  - Key passphrase: Babylon1!" -ForegroundColor Gray
+Write-Host "  - Key passphrase (from your password manager)" -ForegroundColor Gray
 

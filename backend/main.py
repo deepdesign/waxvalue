@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Dict, Any, Optional, List
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from discogs_client import DiscogsOAuth, DiscogsClient
@@ -98,12 +99,13 @@ app.add_middleware(
 @app.exception_handler(Exception)
 async def global_exception_handler(request, exc):
     logger.error(f"Unhandled exception: {exc}", exc_info=True)
-    return {"detail": f"Internal server error: {str(exc)}"}
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 # Request logging middleware
 @app.middleware("http")
 async def log_requests(request, call_next):
-    logger.info(f"Request: {request.method} {request.url}")
+    # Log the path only: query strings carry session IDs
+    logger.info(f"Request: {request.method} {request.url.path}")
     try:
         response = await call_next(request)
         logger.info(f"Response: {response.status_code}")

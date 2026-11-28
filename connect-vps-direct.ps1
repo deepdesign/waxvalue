@@ -12,7 +12,7 @@ Write-Host "Server: $SERVER" -ForegroundColor Yellow
 Write-Host "SSH Key: $SSH_KEY" -ForegroundColor Yellow
 Write-Host "SSH Path: $SSH_PATH" -ForegroundColor Yellow
 Write-Host ""
-Write-Host "You will be prompted for your key passphrase: Babylon1!" -ForegroundColor Cyan
+Write-Host "You will be prompted for your key passphrase (from your password manager)" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "Connecting..." -ForegroundColor Gray
 Write-Host ""

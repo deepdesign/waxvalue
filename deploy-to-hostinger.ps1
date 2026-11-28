@@ -15,7 +15,7 @@ Write-Host "   Port: $VPS_PORT"
 Write-Host "   User: $VPS_USER"
 Write-Host "   Directory: $VPS_DIR`n"
 
-Write-Host "⚠️  You will be prompted for your SSH password: Babylon1!" -ForegroundColor Yellow
+Write-Host "⚠️  You will be prompted for your SSH password (from your password manager)" -ForegroundColor Yellow
 Write-Host "   Press Enter to continue..." -ForegroundColor Yellow
 Read-Host
 
@@ -48,17 +48,13 @@ echo '✅ Repository updated'
 echo '🔧 Setting up backend environment...'
 cd ~/waxvalue/backend
 
-# Create .env file
-cat > .env << 'EOF'
-DISCOGS_CONSUMER_KEY=WDwjaxApILXXiTrTBbpB
-DISCOGS_CONSUMER_SECRET=sRLerNInpEQEGTjUuhltwpVOhIJjnbVO
-FRONTEND_URL=https://waxvalue.com
-CORS_ORIGINS=https://waxvalue.com,https://www.waxvalue.com,http://waxvalue.com,http://www.waxvalue.com
-SESSION_SECRET=WxV2025!SecureRandomKey_ProductionOnly_DoNotShareThis32CharSecret
-LOG_LEVEL=INFO
-EOF
+# Secrets stay on the server and are never written by this script
+if [ ! -f .env ]; then
+    echo "backend/.env not found. Create it from config/production.env.backend.template, then run this again."
+    exit 1
+fi
 
-echo '✅ Backend .env created'
+echo 'Backend .env found'
 
 # Step 3: Setup Python virtual environment
 if [ ! -d "venv" ]; then

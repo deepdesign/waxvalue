@@ -22,8 +22,8 @@ FRONTEND_URL=http://localhost:3000
 CORS_ORIGINS=http://localhost:3000
 
 # Discogs API Credentials
-DISCOGS_CONSUMER_KEY=WDwjaxApILXXiTrTBbpB
-DISCOGS_CONSUMER_SECRET=sRLerNInpEQEGTjUuhltwpVOhIJjnbVO
+DISCOGS_CONSUMER_KEY=<your-discogs-consumer-key>
+DISCOGS_CONSUMER_SECRET=<your-discogs-consumer-secret>
 
 # Session Configuration
 SESSION_SECRET=local-dev-secret-key-change-in-production-12345678901234567890
@@ -46,7 +46,7 @@ NEXT_PUBLIC_BACKEND_URL=http://127.0.0.1:8000
 **Important**: You need to add `http://localhost:3000/auth/callback` as a callback URL in your Discogs app.
 
 1. Go to: https://www.discogs.com/settings/developers
-2. Find your "Waxvalue" app (Consumer Key: `WDwjaxApILXXiTrTBbpB`)
+2. Find your "Waxvalue" app (Consumer Key: `<your-discogs-consumer-key>`)
 3. Edit the app
 4. In the "Callback URL" or "Redirect URI" field, add:
    ```

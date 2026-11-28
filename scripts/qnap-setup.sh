@@ -4,6 +4,10 @@ set -e
 echo "🏠 Setting up WaxValue on QNAP TS-664..."
 
 # Configuration
+# Supply secrets from your environment, never from this file
+: "${DB_PASSWORD:?Set DB_PASSWORD before running this script}"
+: "${JWT_SECRET:?Set JWT_SECRET before running this script}"
+
 APP_DIR="/share/Web/waxvalue-dev"
 REPO_URL="https://github.com/deepdesign/waxvalue.git"
 
@@ -95,15 +99,15 @@ NEXT_PUBLIC_API_URL=http://$(hostname -i):8000
 NEXT_PUBLIC_APP_URL=http://$(hostname -i):3000
 
 # Database
-DATABASE_URL=postgresql://waxvalue:dev_password@localhost:5432/waxvalue_dev
+DATABASE_URL=postgresql://waxvalue:${DB_PASSWORD}@localhost:5432/waxvalue_dev
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=waxvalue_dev
 DB_USER=waxvalue
-DB_PASSWORD=dev_password
+DB_PASSWORD=${DB_PASSWORD}
 
 # JWT (development only)
-JWT_SECRET=dev_jwt_secret_32_characters_long_for_qnap
+JWT_SECRET=${JWT_SECRET}
 JWT_EXPIRES_IN=24h
 
 # Discogs API (use test credentials)
@@ -133,9 +137,9 @@ if ! pgrep postgres > /dev/null; then
 fi
 
 # Create database and user
-sudo -u postgres psql << 'EOF'
+sudo -u postgres psql << EOF
 CREATE DATABASE waxvalue_dev;
-CREATE USER waxvalue WITH ENCRYPTED PASSWORD 'dev_password';
+CREATE USER waxvalue WITH ENCRYPTED PASSWORD '${DB_PASSWORD}';
 GRANT ALL PRIVILEGES ON DATABASE waxvalue_dev TO waxvalue;
 \q
 EOF
@@ -152,11 +156,11 @@ npm run dev
 EOF
 
 # Backend startup script
-cat > start-backend.sh << 'EOF'
+cat > start-backend.sh << EOF
 #!/bin/bash
 cd /share/Web/waxvalue-dev/backend
 export PYTHONPATH=/share/Web/waxvalue-dev/backend
-export DATABASE_URL=postgresql://waxvalue:dev_password@localhost:5432/waxvalue_dev
+export DATABASE_URL=postgresql://waxvalue:${DB_PASSWORD}@localhost:5432/waxvalue_dev
 uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 EOF
 
@@ -317,6 +321,6 @@ echo "   Host: localhost"
 echo "   Port: 5432"
 echo "   Database: waxvalue_dev"
 echo "   User: waxvalue"
-echo "   Password: dev_password"
+echo "   Password: the DB_PASSWORD you set"
 echo ""
 log_info "✅ Setup complete! Your QNAP is now ready for WaxValue development."

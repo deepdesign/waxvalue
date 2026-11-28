@@ -59,8 +59,8 @@
 
 ### Environment Variables
 - ✅ **Backend:** `config/production.env.backend`
-  - DISCOGS_CONSUMER_KEY=WDwjaxApILXXiTrTBbpB
-  - DISCOGS_CONSUMER_SECRET=sRLerNInpEQEGTjUuhltwpVOhIJjnbVO
+  - DISCOGS_CONSUMER_KEY=<your-discogs-consumer-key>
+  - DISCOGS_CONSUMER_SECRET=<your-discogs-consumer-secret>
   - FRONTEND_URL=https://waxvalue.com
   - CORS_ORIGINS configured
   - SESSION_SECRET strong random key

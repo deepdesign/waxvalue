@@ -4,7 +4,7 @@
 - **QNAP IP**: 192.168.1.230
 - **Web Interface**: http://192.168.1.230:8080/
 - **SSH Access**: admin@192.168.1.230
-- **Password**: Babylon1
+- **Password**: <your-password>
 - **Repository**: https://github.com/deepdesign/waxvalue.git
 
 ## 🏃‍♂️ Fastest Setup (5 minutes)
@@ -14,7 +14,7 @@
 1. **Open QNAP Web Interface**:
    ```
    http://192.168.1.230:8080/
-   Login: admin / Babylon1
+   Login: admin / <your-password>
    ```
 
 2. **Install Container Station**:
@@ -39,7 +39,7 @@
        environment:
          POSTGRES_DB: waxvalue_dev
          POSTGRES_USER: waxvalue
-         POSTGRES_PASSWORD: dev_password
+         POSTGRES_PASSWORD: <your-database-password>
        ports:
          - "5432:5432"
        volumes:
@@ -63,8 +63,8 @@
        volumes:
          - ./backend:/app
        environment:
-         - DATABASE_URL=postgresql://waxvalue:dev_password@postgres:5432/waxvalue_dev
-         - JWT_SECRET=dev_jwt_secret_32_characters_long
+         - DATABASE_URL=postgresql://waxvalue:<your-database-password>@postgres:5432/waxvalue_dev
+         - JWT_SECRET=<your-jwt-secret>
 
    volumes:
      postgres_data:
@@ -84,7 +84,7 @@
 1. **Connect to QNAP**:
    ```bash
    ssh admin@192.168.1.230
-   # Password: Babylon1
+   # Password: <your-password>
    ```
 
 2. **Run the Setup Script**:

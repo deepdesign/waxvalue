@@ -13,7 +13,7 @@
 Host: 195.35.15.194
 Port: 65002
 Username: u728332901
-Password: Babylon1!
+Password: <your-password>
 ```
 
 **Connect via:**
@@ -34,7 +34,7 @@ Use **FileZilla** or **WinSCP**:
 - **Host:** 195.35.15.194
 - **Port:** 65002
 - **Username:** u728332901
-- **Password:** Babylon1!
+- **Password:** <your-password>
 
 **Upload to:** `/home/u728332901/waxvalue/`
 
@@ -261,8 +261,8 @@ rm -rf waxvalue
 ## Environment Variables Summary
 
 **Backend (.env):**
-- `DISCOGS_CONSUMER_KEY=WDwjaxApILXXiTrTBbpB`
-- `DISCOGS_CONSUMER_SECRET=sRLerNInpEQEGTjUuhltwpVOhIJjnbVO`
+- `DISCOGS_CONSUMER_KEY=<your-discogs-consumer-key>`
+- `DISCOGS_CONSUMER_SECRET=<your-discogs-consumer-secret>`
 - `FRONTEND_URL=https://waxvalue.com`
 - `CORS_ORIGINS=https://waxvalue.com,https://www.waxvalue.com`
 - `SESSION_SECRET=<already set in config file>`

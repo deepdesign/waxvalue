@@ -9,7 +9,7 @@ $VPS_DIR = "/home/u728332901/waxvalue"
 Write-Host "`n🚀 Waxvalue Deployment to Hostinger VPS" -ForegroundColor Cyan
 Write-Host "========================================`n" -ForegroundColor Cyan
 
-Write-Host "⚠️  You will be prompted for SSH password: Babylon1!" -ForegroundColor Yellow
+Write-Host "⚠️  You will be prompted for SSH password (from your password manager)" -ForegroundColor Yellow
 Write-Host ""
 
 # Create temporary clean directory for upload

@@ -22,14 +22,10 @@ echo "✅ Repository ready"
 # Step 2: Backend setup
 echo "🐍 Setting up backend..."
 cd ~/waxvalue/backend
-cat > .env << 'EOF'
-DISCOGS_CONSUMER_KEY=WDwjaxApILXXiTrTBbpB
-DISCOGS_CONSUMER_SECRET=sRLerNInpEQEGTjUuhltwpVOhIJjnbVO
-FRONTEND_URL=https://waxvalue.com
-CORS_ORIGINS=https://waxvalue.com,https://www.waxvalue.com,http://waxvalue.com,http://www.waxvalue.com
-SESSION_SECRET=WxV2025!SecureRandomKey_ProductionOnly_DoNotShareThis32CharSecret
-LOG_LEVEL=INFO
-EOF
+if [ ! -f .env ]; then
+    echo "backend/.env not found. Create it from config/production.env.backend.template, then run this again."
+    exit 1
+fi
 
 if [ ! -d "venv" ]; then
     python3 -m venv venv

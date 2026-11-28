@@ -6,7 +6,7 @@ STEP 1: Connect to VPS
 ------------------------
 ssh -i C:\Users\JCutts\.ssh\id_ed25519 -p 65002 u728332901@195.35.15.194
 
-Passphrase: Babylon1!
+Passphrase: <your-password>
 
 
 STEP 2: Paste this entire block into the VPS terminal
@@ -26,11 +26,11 @@ fi
 echo "✅ Repository ready"
 cd ~/waxvalue/backend
 cat > .env << 'EOF'
-DISCOGS_CONSUMER_KEY=WDwjaxApILXXiTrTBbpB
-DISCOGS_CONSUMER_SECRET=sRLerNInpEQEGTjUuhltwpVOhIJjnbVO
+DISCOGS_CONSUMER_KEY=<your-discogs-consumer-key>
+DISCOGS_CONSUMER_SECRET=<your-discogs-consumer-secret>
 FRONTEND_URL=https://waxvalue.com
 CORS_ORIGINS=https://waxvalue.com,https://www.waxvalue.com
-SESSION_SECRET=WxV2025!SecureRandomKey_ProductionOnly_DoNotShareThis32CharSecret
+SESSION_SECRET=<your-session-secret>
 LOG_LEVEL=INFO
 EOF
 [ ! -d "venv" ] && python3 -m venv venv

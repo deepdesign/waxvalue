@@ -4,14 +4,14 @@
 - **IP**: 192.168.1.230
 - **Web Interface**: http://192.168.1.230:8080/
 - **SSH**: admin@192.168.1.230
-- **Password**: Babylon1
+- **Password**: <your-password>
 - **Model**: TS-664 (4-core Intel Celeron J4125, 8GB RAM)
 
 ## 🐳 Method 1: Container Station (Recommended)
 
 ### Step 1: Install Container Station
 1. Open QNAP web interface: http://192.168.1.230:8080/
-2. Login: admin / Babylon1
+2. Login: admin / <your-password>
 3. Go to **App Center**
 4. Search for "Container Station"
 5. Install and launch Container Station
@@ -78,7 +78,7 @@ services:
     environment:
       POSTGRES_DB: waxvalue_dev
       POSTGRES_USER: waxvalue
-      POSTGRES_PASSWORD: dev_password
+      POSTGRES_PASSWORD: <your-database-password>
     ports:
       - "5432:5432"
     volumes:
@@ -114,11 +114,11 @@ services:
     volumes:
       - ./backend:/app
     environment:
-      - DATABASE_URL=postgresql://waxvalue:dev_password@postgres:5432/waxvalue_dev
+      - DATABASE_URL=postgresql://waxvalue:<your-database-password>@postgres:5432/waxvalue_dev
       - REDIS_URL=redis://redis:6379
       - DISCOGS_CONSUMER_KEY=your_dev_key
       - DISCOGS_CONSUMER_SECRET=your_dev_secret
-      - JWT_SECRET=dev_jwt_secret_32_characters_long
+      - JWT_SECRET=<your-jwt-secret>
     depends_on:
       - postgres
       - redis
@@ -200,14 +200,14 @@ NODE_ENV=development
 NEXT_PUBLIC_API_URL=http://192.168.1.230:8000
 NEXT_PUBLIC_APP_URL=http://192.168.1.230:3000
 
-DATABASE_URL=postgresql://waxvalue:dev_password@localhost:5432/waxvalue_dev
+DATABASE_URL=postgresql://waxvalue:<your-database-password>@localhost:5432/waxvalue_dev
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=waxvalue_dev
 DB_USER=waxvalue
-DB_PASSWORD=dev_password
+DB_PASSWORD=<your-database-password>
 
-JWT_SECRET=dev_jwt_secret_32_characters_long
+JWT_SECRET=<your-jwt-secret>
 JWT_EXPIRES_IN=24h
 
 DISCOGS_CONSUMER_KEY=your_dev_consumer_key

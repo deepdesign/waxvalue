@@ -12,5 +12,5 @@ OPTION 2 (Two steps):
 Step 1: $env:Path = "C:\Windows\System32\OpenSSH;" + $env:Path
 Step 2: ssh -i "$env:USERPROFILE\.ssh\id_ed25519" root@93.127.200.187
 
-When prompted, enter passphrase: Babylon1!
+When prompted, enter passphrase: <your-password>
 

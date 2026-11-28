@@ -23,7 +23,7 @@ After authorizing on Discogs, you're redirected to `www.waxvalue.com` instead of
    CORS_ORIGINS=http://localhost:3000
    DISCOGS_CONSUMER_KEY=your_key
    DISCOGS_CONSUMER_SECRET=your_secret
-   SESSION_SECRET=any_secret
+   SESSION_SECRET=<your-session-secret>
    ```
 
 2. **Create `.env.local`** (project root):

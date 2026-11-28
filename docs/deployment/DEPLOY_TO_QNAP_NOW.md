@@ -4,14 +4,14 @@
 - **IP**: 192.168.1.230
 - **Web Interface**: http://192.168.1.230:8080/
 - **SSH**: admin@192.168.1.230
-- **Password**: Babylon1
+- **Password**: <your-password>
 - **Repository**: https://github.com/deepdesign/waxvalue.git
 
 ## 🎯 Method 1: Container Station (Easiest - 10 minutes)
 
 ### Step 1: Access Your QNAP
 1. Open browser: http://192.168.1.230:8080/
-2. Login: admin / Babylon1
+2. Login: admin / <your-password>
 
 ### Step 2: Install Container Station
 1. Go to **App Center**
@@ -44,7 +44,7 @@ services:
     environment:
       POSTGRES_DB: waxvalue_dev
       POSTGRES_USER: waxvalue
-      POSTGRES_PASSWORD: dev_password
+      POSTGRES_PASSWORD: <your-database-password>
     ports:
       - "5432:5432"
     volumes:
@@ -72,8 +72,8 @@ services:
     volumes:
       - ./backend:/app
     environment:
-      - DATABASE_URL=postgresql://waxvalue:dev_password@postgres:5432/waxvalue_dev
-      - JWT_SECRET=dev_jwt_secret_32_characters_long_for_qnap
+      - DATABASE_URL=postgresql://waxvalue:<your-database-password>@postgres:5432/waxvalue_dev
+      - JWT_SECRET=<your-jwt-secret>
       - DISCOGS_CONSUMER_KEY=your_dev_key
       - DISCOGS_CONSUMER_SECRET=your_dev_secret
     depends_on:
@@ -103,7 +103,7 @@ volumes:
 ### Step 1: Connect via SSH
 ```bash
 ssh admin@192.168.1.230
-# Password: Babylon1
+# Password: <your-password>
 ```
 
 ### Step 2: Install Required Packages
@@ -145,14 +145,14 @@ NODE_ENV=development
 NEXT_PUBLIC_API_URL=http://192.168.1.230:8000
 NEXT_PUBLIC_APP_URL=http://192.168.1.230:3000
 
-DATABASE_URL=postgresql://waxvalue:dev_password@localhost:5432/waxvalue_dev
+DATABASE_URL=postgresql://waxvalue:<your-database-password>@localhost:5432/waxvalue_dev
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=waxvalue_dev
 DB_USER=waxvalue
-DB_PASSWORD=dev_password
+DB_PASSWORD=<your-database-password>
 
-JWT_SECRET=dev_jwt_secret_32_characters_long_for_qnap
+JWT_SECRET=<your-jwt-secret>
 JWT_EXPIRES_IN=24h
 
 DISCOGS_CONSUMER_KEY=your_dev_consumer_key

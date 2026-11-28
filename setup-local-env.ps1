@@ -3,6 +3,11 @@
 
 Write-Host "=== Setting up Local Development Environment ==`n" -ForegroundColor Cyan
 
+if (-not (Test-Path "backend\.env") -and (-not $env:DISCOGS_CONSUMER_KEY -or -not $env:DISCOGS_CONSUMER_SECRET)) {
+    Write-Host "Set DISCOGS_CONSUMER_KEY and DISCOGS_CONSUMER_SECRET before running this script." -ForegroundColor Red
+    exit 1
+}
+
 # Create backend/.env
 $backendEnvPath = "backend\.env"
 $backendEnvContent = @"
@@ -11,8 +16,8 @@ FRONTEND_URL=http://localhost:3000
 CORS_ORIGINS=http://localhost:3000
 
 # Discogs API Credentials
-DISCOGS_CONSUMER_KEY=WDwjaxApILXXiTrTBbpB
-DISCOGS_CONSUMER_SECRET=sRLerNInpEQEGTjUuhltwpVOhIJjnbVO
+DISCOGS_CONSUMER_KEY=$env:DISCOGS_CONSUMER_KEY
+DISCOGS_CONSUMER_SECRET=$env:DISCOGS_CONSUMER_SECRET
 
 # Session Configuration
 SESSION_SECRET=local-dev-secret-key-change-in-production-12345678901234567890
@@ -45,7 +50,7 @@ if (Test-Path $frontendEnvPath) {
 Write-Host "`n=== Next Steps ==`n" -ForegroundColor Cyan
 Write-Host "1. Update Discogs App:" -ForegroundColor Yellow
 Write-Host "   - Go to: https://www.discogs.com/settings/developers" -ForegroundColor White
-Write-Host "   - Edit your app (Consumer Key: WDwjaxApILXXiTrTBbpB)" -ForegroundColor White
+Write-Host "   - Edit the app that matches your DISCOGS_CONSUMER_KEY" -ForegroundColor White
 Write-Host "   - Add callback URL: http://localhost:3000/auth/callback" -ForegroundColor White
 Write-Host "`n2. Start Backend:" -ForegroundColor Yellow
 Write-Host "   cd backend" -ForegroundColor White

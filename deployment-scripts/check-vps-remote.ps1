@@ -6,7 +6,7 @@ $VPS_PORT = "65002"
 $VPS_USER = "u728332901"
 
 Write-Host "`n🔍 Checking VPS Status..." -ForegroundColor Cyan
-Write-Host "Password: Babylon1!" -ForegroundColor Yellow
+Write-Host "Password (from your password manager)" -ForegroundColor Yellow
 Write-Host ""
 
 # Check VPS status

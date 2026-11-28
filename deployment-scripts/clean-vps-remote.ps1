@@ -6,7 +6,7 @@ $VPS_PORT = "65002"
 $VPS_USER = "u728332901"
 
 Write-Host "`n🧹 Cleaning VPS for Fresh Deployment..." -ForegroundColor Cyan
-Write-Host "Password: Babylon1!" -ForegroundColor Yellow
+Write-Host "Password (from your password manager)" -ForegroundColor Yellow
 Write-Host ""
 
 $cleanScript = @'

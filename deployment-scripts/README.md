@@ -109,7 +109,7 @@ mkdir -p ~/waxvalue
 
 ## ⚠️ Important Notes
 
-- **Password:** Scripts will prompt for SSH password (Babylon1!)
+- **Password:** Scripts will prompt for SSH password (<your-password>)
 - **Sudo:** Some commands require sudo (will prompt for password)
 - **SSL:** Run `sudo certbot --nginx -d waxvalue.com -d www.waxvalue.com` after deployment
 - **OAuth:** Update Discogs callback to `https://waxvalue.com/auth/callback` after SSL
@@ -122,7 +122,7 @@ mkdir -p ~/waxvalue
 Host: 195.35.15.194
 Port: 65002
 User: u728332901
-Password: Babylon1!
+Password: <your-password>
 Directory: /home/u728332901/waxvalue
 ```
 

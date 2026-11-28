@@ -82,7 +82,7 @@ services:
     environment:
       POSTGRES_DB: waxvalue_dev
       POSTGRES_USER: waxvalue
-      POSTGRES_PASSWORD: dev_password
+      POSTGRES_PASSWORD: <your-database-password>
     ports:
       - "5432:5432"
     volumes:
@@ -116,11 +116,11 @@ services:
     volumes:
       - ./backend:/app
     environment:
-      - DATABASE_URL=postgresql://waxvalue:dev_password@postgres:5432/waxvalue_dev
+      - DATABASE_URL=postgresql://waxvalue:<your-database-password>@postgres:5432/waxvalue_dev
       - REDIS_URL=redis://redis:6379
       - DISCOGS_CONSUMER_KEY=your_dev_key
       - DISCOGS_CONSUMER_SECRET=your_dev_secret
-      - JWT_SECRET=dev_jwt_secret_32_characters_long
+      - JWT_SECRET=<your-jwt-secret>
     depends_on:
       - postgres
       - redis
@@ -201,15 +201,15 @@ NEXT_PUBLIC_API_URL=http://your-qnap-ip:8000
 NEXT_PUBLIC_APP_URL=http://your-qnap-ip:3000
 
 # Database
-DATABASE_URL=postgresql://waxvalue:dev_password@localhost:5432/waxvalue_dev
+DATABASE_URL=postgresql://waxvalue:<your-database-password>@localhost:5432/waxvalue_dev
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=waxvalue_dev
 DB_USER=waxvalue
-DB_PASSWORD=dev_password
+DB_PASSWORD=<your-database-password>
 
 # JWT (development only)
-JWT_SECRET=dev_jwt_secret_32_characters_long
+JWT_SECRET=<your-jwt-secret>
 JWT_EXPIRES_IN=24h
 
 # Discogs API (use test credentials)

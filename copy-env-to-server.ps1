@@ -9,7 +9,7 @@ $SCP_EXE = "C:\Windows\System32\OpenSSH\scp.exe"
 Write-Host ""
 Write-Host "=== Copying Environment Files to Server ===" -ForegroundColor Green
 Write-Host ""
-Write-Host "Note: You'll be prompted for SSH key passphrase: Babylon1!" -ForegroundColor Gray
+Write-Host "Note: You'll be prompted for SSH key passphrase (from your password manager)" -ForegroundColor Gray
 Write-Host ""
 
 # Step 1: Copy backend .env

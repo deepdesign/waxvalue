@@ -6,7 +6,7 @@ Open PowerShell and run:
 ```powershell
 ssh -p 65002 u728332901@195.35.15.194
 ```
-Password: `Babylon1!`
+Password: `<your-password>`
 
 Once connected, run these quick checks:
 
@@ -136,7 +136,7 @@ Follow **DEPLOY_INSTRUCTIONS.md** to upload and deploy Waxvalue!
 - **IP:** 195.35.15.194
 - **Port:** 65002
 - **User:** u728332901
-- **Password:** Babylon1!
+- **Password:** <your-password>
 - **Deploy to:** /home/u728332901/waxvalue/
 
 ---

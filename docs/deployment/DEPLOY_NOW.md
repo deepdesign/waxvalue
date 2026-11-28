@@ -20,7 +20,7 @@
 2. **Connect to VPS:**
    - **Host:** `195.35.15.194`
    - **Username:** `root`
-   - **Password:** `Babylon2791?`
+   - **Password:** `<your-password>`
    - **Port:** `22` (or check Hostinger panel for custom port)
    - **Protocol:** SFTP
 
@@ -45,7 +45,7 @@ Open **PowerShell** and run:
 ssh root@195.35.15.194
 ```
 
-Password: `Babylon2791?`
+Password: `<your-password>`
 
 Once connected, run:
 
@@ -159,9 +159,9 @@ systemctl restart nginx
 - **IP:** 195.35.15.194
 - **Domain:** waxvalue.com
 - **SSH User:** root
-- **SSH Password:** Babylon2791?
+- **SSH Password:** <your-password>
 - **SSH Key:** C:\Users\JCutts/.ssh/id_ed25519
-- **Key Passphrase:** Babylon1!
+- **Key Passphrase:** <your-password>
 
 ---
 

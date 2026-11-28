@@ -93,7 +93,7 @@ npm run build
 ```sql
 -- Create production database
 CREATE DATABASE waxvalue_prod;
-CREATE USER waxvalue_user WITH ENCRYPTED PASSWORD 'secure_production_password';
+CREATE USER waxvalue_user WITH ENCRYPTED PASSWORD '<your-database-password>';
 GRANT ALL PRIVILEGES ON DATABASE waxvalue_prod TO waxvalue_user;
 
 -- Enable SSL
@@ -141,12 +141,12 @@ NEXT_PUBLIC_API_URL=https://yourdomain.com/api
 NEXT_PUBLIC_APP_URL=https://yourdomain.com
 
 # Database
-DATABASE_URL=postgresql://waxvalue_user:secure_production_password@localhost:5432/waxvalue_prod
+DATABASE_URL=postgresql://waxvalue_user:<your-database-password>@localhost:5432/waxvalue_prod
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=waxvalue_prod
 DB_USER=waxvalue_user
-DB_PASSWORD=secure_production_password
+DB_PASSWORD=<your-database-password>
 
 # JWT (generate new secure secret)
 JWT_SECRET=$(openssl rand -base64 32)

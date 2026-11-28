@@ -7,9 +7,12 @@
 
 // Get backend API URL from environment or default to remote server
 export const getBackendUrl = () => {
-  // In production, this should be set to your backend server URL
-  // For remote deployment, use the production URL
-  return process.env.NEXT_PUBLIC_BACKEND_URL || 'https://waxvalue.com/api/backend'
+  // BACKEND_URL is read on the server; NEXT_PUBLIC_BACKEND_URL is also available in the browser.
+  return (
+    process.env.BACKEND_URL ||
+    process.env.NEXT_PUBLIC_BACKEND_URL ||
+    'https://api.jamescutts.me'
+  )
 }
 
 // Build full backend API URL
