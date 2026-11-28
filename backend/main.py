@@ -22,6 +22,16 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+def now_with_timezone() -> str:
+    """The time now, saying which time zone it is in, so any browser can convert it."""
+    return datetime.now().astimezone().isoformat()
+
+def with_timezone(saved_time: Optional[str]) -> Optional[str]:
+    """Add the server's time zone to a time that was saved without one."""
+    if not saved_time:
+        return saved_time
+    return datetime.fromisoformat(saved_time).astimezone().isoformat()
+
 def get_user_inventory_all_pages(client: DiscogsClient, username: str, first_page_data: Dict[str, Any] = None) -> List[Dict[str, Any]]:
     """Fetch all pages of user inventory"""
     all_listings = []
@@ -579,7 +589,7 @@ def get_dashboard_summary(session_id: str = None):
             logger.info(f"Session data keys: {list(session.keys()) if session else 'No session'}")
             
             logs = session.get("logs", [])
-            latest_log = logs[-1] if logs else None
+            latest_log = next((log for log in reversed(logs) if not log.get("action")), None)
             suggestions = session.get("suggestions", [])
             
             logger.info(f"Dashboard summary: {len(logs)} logs, {len(suggestions)} suggestions")
@@ -598,7 +608,7 @@ def get_dashboard_summary(session_id: str = None):
             "totalListings": total_listings,
             "suggestedUpdates": len(suggestions),
             "averageDelta": average_delta,
-            "lastRunDate": latest_log["runDate"] if latest_log else None,
+            "lastRunDate": with_timezone(latest_log["runDate"]) if latest_log else None,
             "isRunning": False
         }
 
@@ -902,7 +912,7 @@ def get_suggestions_stream(session_id: str = None, refresh: bool = False):
             # Add log entry for this run
             from datetime import datetime
             log_entry = {
-                "runDate": datetime.now().isoformat(),
+                "runDate": now_with_timezone(),
                 "suggestionsFound": len(suggestions),
                 "totalListings": total_items,
                 "status": "completed"
@@ -1176,7 +1186,7 @@ def get_suggestions(session_id: str = None):
         # Add log entry for this run
         from datetime import datetime
         log_entry = {
-            "runDate": datetime.now().isoformat(),
+            "runDate": now_with_timezone(),
             "suggestionsFound": len(suggestions),
             "totalListings": len(for_sale_listings),
             "status": "completed"
@@ -1448,7 +1458,7 @@ def apply_price_suggestion(listing_id: int, listing_data: dict, session_id: str 
         log_entry = {
             "id": f"apply_{listing_id}_{int(time.time())}",
             "userId": user.id,
-            "runDate": datetime.now().isoformat(),
+            "runDate": now_with_timezone(),
             "status": "completed",
             "itemsScanned": 1,
             "itemsUpdated": 1,
@@ -1536,7 +1546,7 @@ def bulk_apply_price_suggestions(request: dict, session_id: str = None):
         log_entry = {
             "id": f"bulk_apply_{int(time.time())}",
             "userId": user.id,
-            "runDate": datetime.now().isoformat(),
+            "runDate": now_with_timezone(),
             "status": "completed" if errors == 0 else "completed_with_errors",
             "itemsScanned": len(listing_ids),
             "itemsUpdated": successful_updates,
@@ -1578,7 +1588,7 @@ def decline_price_suggestion(listing_id: int, session_id: str = None):
         log_entry = {
             "id": f"decline_{listing_id}_{int(time.time())}",
             "userId": user.id,
-            "runDate": datetime.now().isoformat(),
+            "runDate": now_with_timezone(),
             "status": "completed",
             "itemsScanned": 1,
             "itemsUpdated": 0,

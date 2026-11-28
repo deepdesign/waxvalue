@@ -1174,14 +1174,14 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
               <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
                 <ClockIcon className="h-3 w-3 mr-1" />
                 Last run: {new Date(lastRunDate).toLocaleString('en-AU', { 
-                  timeZone: 'Australia/Sydney',
                   day: '2-digit',
                   month: '2-digit', 
                   year: 'numeric',
                   hour: '2-digit',
                   minute: '2-digit',
-                  hour12: true
-                })} AEST
+                  hour12: true,
+                  timeZoneName: 'short'
+                })}
               </div>
             )}
           </div>
