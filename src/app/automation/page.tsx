@@ -28,15 +28,9 @@ export default function AutomationPage() {
 
   return (
     <DashboardLayout>
+      {/* Not shown, but names the page for screen readers */}
+      <h1 className="sr-only">Automation</h1>
       <div className="space-y-8">
-        {/* Page Header */}
-        <div className="border-b border-gray-200 dark:border-gray-700 pb-6">
-          <h1 className="text-3xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">Automation</h1>
-          <p className="mt-2 text-lg text-gray-600 dark:text-gray-400">
-            Configure automated pricing rules with built-in safety guardrails
-          </p>
-        </div>
-
         {/* Coming Soon Notice */}
         <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-6">
           <div className="flex items-start">

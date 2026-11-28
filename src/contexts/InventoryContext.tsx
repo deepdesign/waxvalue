@@ -9,7 +9,6 @@ export interface PriceSuggestion {
   suggestedPrice: number
   originalSuggestedPrice: number
   originalPrice?: number
-  statusBeforeApply?: string
   currency: string
   basis: string
   status: string
@@ -22,6 +21,7 @@ export interface PriceSuggestion {
   label: string
   imageUrl?: string
   originalIndex?: number  // For stable sort order
+  loadedAt?: number  // When these results arrived
   release?: any
 }
 

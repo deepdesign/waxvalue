@@ -120,13 +120,9 @@ export default function SettingsPage() {
 
   return (
     <DashboardLayout>
+      {/* Not shown, but names the page for screen readers */}
+      <h1 className="sr-only">Settings</h1>
       <div className="space-y-8">
-        {/* Page Header */}
-        <div className="border-b border-gray-200 dark:border-gray-700 pb-6">
-          <h1 className="text-3xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">Settings</h1>
-          <p className="mt-2 text-lg text-gray-600 dark:text-gray-400">Manage your account and application preferences</p>
-        </div>
-
         <div className="space-y-6">
           {/* Discogs Account */}
           <DiscogsConnectionCard user={user} />

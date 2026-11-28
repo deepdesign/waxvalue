@@ -65,13 +65,9 @@ export default function HelpPage() {
 
   return (
     <DashboardLayout>
+      {/* Not shown, but names the page for screen readers */}
+      <h1 className="sr-only">Help & support</h1>
       <div className="space-y-8">
-        {/* Page Header */}
-        <div className="border-b border-gray-200 dark:border-gray-700 pb-6">
-          <h1 className="text-3xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">Help & support</h1>
-          <p className="mt-2 text-lg text-gray-600 dark:text-gray-400">Get help with Waxvalue and find answers to common questions</p>
-        </div>
-
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left Column - FAQ and Detailed Guides (2/3 width) */}
           <div className="lg:col-span-2 space-y-6">

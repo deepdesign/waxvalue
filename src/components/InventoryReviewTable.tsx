@@ -130,7 +130,6 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
   const [isCountingInventory, setIsCountingInventory] = useState(false)
   const [userSettings, setUserSettings] = useState<UserSettings>(loadUserSettings())
   const [adjustingListingId, setAdjustingListingId] = useState<number | null>(null)
-  const [adjustingOriginalSortValue, setAdjustingOriginalSortValue] = useState<number | null>(null)
 
   // Function to fetch inventory count
   const fetchInventoryCount = async () => {
@@ -488,9 +487,11 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                   
                 case 'complete':
                     // Add originalIndex to maintain stable sort order during user interactions
+                    const loadedAt = Date.now()
                     const suggestionsWithIndex = (data.suggestions || []).map((s: any, index: number) => ({
                       ...s,
-                      originalIndex: index
+                      originalIndex: index,
+                      loadedAt
                     }))
                     finished = true
                     reconnectsRef.current = 0
@@ -616,16 +617,13 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
 
   // fetchSuggestions function moved to line 239
 
-  const filteredAndSortedSuggestions = useMemo(() => {
-    // Applied rows are filtered and sorted by their earlier values, so they do not jump away
-    const rows = new Map(suggestions.map(s => [s.listingId, s]))
-    const positions = suggestions.map(s =>
-      appliedItems.has(s.listingId) && s.originalPrice !== undefined
-        ? { ...s, currentPrice: s.originalPrice, status: s.statusBeforeApply ?? s.status }
-        : s
-    )
-
-    let filtered = positions.filter((suggestion) => {
+  // Which rows show, and in what order. Worked out again only for a new sort, filter or set of
+  // results, so editing or applying a price never moves a row out from under the pointer.
+  const resultsStamp = `${suggestions.length}:${suggestions[0]?.loadedAt ?? ''}`
+  const filterKey = JSON.stringify(filters ?? null)
+  const [resortCount, setResortCount] = useState(0)
+  const workOutRowOrder = () => {
+    let filtered = suggestions.filter((suggestion) => {
       if (!filters) return true
 
       // Show fairly priced filter (hide items within threshold when unchecked)
@@ -666,35 +664,17 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
     // Apply sorting
     if (sortConfig.key) {
       filtered.sort((a, b) => {
-        // If either item is being adjusted, use its original sort value instead of current
-        const aIsAdjusting = adjustingListingId === a.listingId
-        const bIsAdjusting = adjustingListingId === b.listingId
-        
         let aValue, bValue
         
         if (sortConfig.key === 'priceDelta') {
-          // Use original sort value if adjusting, otherwise use current
-          aValue = aIsAdjusting && adjustingOriginalSortValue !== null 
-            ? adjustingOriginalSortValue 
-            : a.suggestedPrice - a.currentPrice
-          bValue = bIsAdjusting && adjustingOriginalSortValue !== null 
-            ? adjustingOriginalSortValue 
-            : b.suggestedPrice - b.currentPrice
+          aValue = a.suggestedPrice - a.currentPrice
+          bValue = b.suggestedPrice - b.currentPrice
         } else if (sortConfig.key === 'priceDeltaReverse') {
-          aValue = aIsAdjusting && adjustingOriginalSortValue !== null 
-            ? adjustingOriginalSortValue 
-            : a.currentPrice - a.suggestedPrice
-          bValue = bIsAdjusting && adjustingOriginalSortValue !== null 
-            ? adjustingOriginalSortValue 
-            : b.currentPrice - b.suggestedPrice
+          aValue = a.currentPrice - a.suggestedPrice
+          bValue = b.currentPrice - b.suggestedPrice
         } else if (sortConfig.key === 'currentPriceHigh' || sortConfig.key === 'currentPriceLow') {
-          // For price sorts, adjusting items keep their original price position
-          aValue = aIsAdjusting && adjustingOriginalSortValue !== null 
-            ? adjustingOriginalSortValue 
-            : a.currentPrice
-          bValue = bIsAdjusting && adjustingOriginalSortValue !== null 
-            ? adjustingOriginalSortValue 
-            : b.currentPrice
+          aValue = a.currentPrice
+          bValue = b.currentPrice
         } else if (sortConfig.key === 'status') {
           // Sort by status: underpriced first, then overpriced, then fairly_priced
           const statusOrder: { [key: string]: number } = { 'underpriced': 0, 'overpriced': 1, 'fairly_priced': 2 }
@@ -735,8 +715,26 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       })
     }
 
-    return filtered.map(s => rows.get(s.listingId)!)
-  }, [suggestions, filters, sortConfig, userSettings.minPriceChangeThreshold, adjustingListingId, adjustingOriginalSortValue, appliedItems])
+    return filtered.map(s => s.listingId)
+  }
+
+  // The order on screen. Prices are deliberately left out: see the note above
+  const rowOrder = useMemo(
+    workOutRowOrder,
+    [resultsStamp, filterKey, sortConfig.key, sortConfig.direction, userSettings.minPriceChangeThreshold, resortCount] // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  // The order the latest prices call for, to know when to offer a re-sort
+  const latestOrder = useMemo(
+    workOutRowOrder,
+    [suggestions, filterKey, sortConfig.key, sortConfig.direction, userSettings.minPriceChangeThreshold] // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  const isOrderOutOfDate = latestOrder.join() !== rowOrder.join()
+
+  // The rows in that order, with their latest prices
+  const filteredAndSortedSuggestions = useMemo(() => {
+    const rows = new Map(suggestions.map(s => [s.listingId, s]))
+    return rowOrder.flatMap(listingId => rows.get(listingId) ?? [])
+  }, [rowOrder, suggestions])
 
   // Calculate pricing statistics
   const pricingStats = useMemo(() => {
@@ -754,6 +752,12 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
   const paginatedSuggestions = filteredAndSortedSuggestions.slice(startIndex, endIndex)
+
+  const handleResort = () => {
+    setResortCount(count => count + 1)
+    // Rows can drop out of a filtered list, leaving fewer pages
+    setCurrentPage(page => Math.min(page, Math.max(1, Math.ceil(latestOrder.length / itemsPerPage))))
+  }
 
   // Reset to first page when filters change
   useEffect(() => {
@@ -792,7 +796,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
         const price = sent.get(s.listingId)
         return price === undefined
           ? s
-          : { ...s, originalPrice: s.currentPrice, statusBeforeApply: s.status, suggestedPrice: price }
+          : { ...s, originalPrice: s.currentPrice, suggestedPrice: price }
       })
     )
     sent.forEach((price, listingId) => {
@@ -991,23 +995,8 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       const suggestion = suggestions.find(s => s.listingId === listingId)
       if (!suggestion) return
 
-      // Track which item is being adjusted and store its original sort value
-      if (adjustingListingId !== listingId) {
-        // Store the original sort value before adjustment
-        let originalSortValue: number
-        if (sortConfig.key === 'priceDelta' || sortConfig.key === 'priceDeltaReverse') {
-          originalSortValue = sortConfig.key === 'priceDelta' 
-            ? suggestion.suggestedPrice - suggestion.currentPrice
-            : suggestion.currentPrice - suggestion.suggestedPrice
-        } else if (sortConfig.key === 'currentPriceHigh' || sortConfig.key === 'currentPriceLow') {
-          originalSortValue = suggestion.currentPrice
-        } else {
-          originalSortValue = (suggestion as any)[sortConfig.key!] ?? 0
-        }
-        
-        setAdjustingListingId(listingId)
-        setAdjustingOriginalSortValue(originalSortValue)
-      }
+      // Highlights the row being changed
+      setAdjustingListingId(listingId)
 
       const newSuggestedPrice = typedPrice ?? Math.max(0, suggestion.suggestedPrice + adjustment)
       
@@ -1024,7 +1013,6 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       clearTimeout((window as any).adjustingTimeout)
       ;(window as any).adjustingTimeout = setTimeout(() => {
         setAdjustingListingId(null)
-        setAdjustingOriginalSortValue(null)
       }, 2000) // Clear after 2 seconds of no adjustments
       
       showPriceAdjustToast(
@@ -1244,6 +1232,19 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
               {/* Items Count - Left side on desktop, top on mobile */}
               <div className="text-sm text-gray-500 dark:text-gray-400 order-1 sm:order-none">
                 Showing {filteredAndSortedSuggestions.length} of {actualTotalItems || suggestions.length} items for sale
+                {isOrderOutOfDate && (
+                  <>
+                    {' · '}
+                    <button
+                      type="button"
+                      onClick={handleResort}
+                      title="Sort and filter again using the latest prices"
+                      className="font-medium text-primary-600 dark:text-primary-400 hover:underline"
+                    >
+                      Re-sort
+                    </button>
+                  </>
+                )}
               </div>
               
               {/* Filters and Actions - Right side on desktop, bottom on mobile */}

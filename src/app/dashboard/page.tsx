@@ -49,13 +49,9 @@ export default function DashboardPage() {
   return (
     <AuthGuard>
       <DashboardLayout wide>
+      {/* Not shown, but names the page for screen readers */}
+      <h1 className="sr-only">Dashboard</h1>
       <div className="space-y-8">
-        {/* Page Header */}
-        <div className="border-b border-gray-200 dark:border-gray-700 pb-6">
-          <h1 className="text-3xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">Dashboard</h1>
-          <p className="mt-2 text-lg text-gray-600 dark:text-gray-400">Review and manage your Discogs pricing suggestions</p>
-        </div>
-
         {/* Discogs Connection Status - Only show when user is not connected */}
         {(!user?.discogsUserId || !user?.accessToken || !user?.accessTokenSecret) && (
           <DiscogsConnectionCard user={user} />
