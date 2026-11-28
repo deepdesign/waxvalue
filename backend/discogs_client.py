@@ -20,6 +20,10 @@ from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
+# Discogs allows 60 signed-in requests in any minute
+LOW_REQUESTS_LEFT = 5
+LOW_REQUESTS_PAUSE_SECONDS = 1.5
+
 class TokenBucketRateLimiter:
     """
     Token bucket rate limiter for Discogs API calls
@@ -195,6 +199,12 @@ class DiscogsClient:
             logger.error(f"Rate limit exceeded: {e}")
             raise
     
+    def _ease_off(self, response) -> None:
+        """Pause briefly when Discogs says few requests are left in the current minute."""
+        remaining = response.headers.get('X-Discogs-Ratelimit-Remaining')
+        if remaining is not None and remaining.isdigit() and int(remaining) <= LOW_REQUESTS_LEFT:
+            time.sleep(LOW_REQUESTS_PAUSE_SECONDS)
+
     def _make_request(self, method: str, endpoint: str, **kwargs) -> Dict[str, Any]:
         """
         Make authenticated request to Discogs API with rate limiting and error handling
@@ -227,6 +237,8 @@ class DiscogsClient:
                 # Retry the request
                 response = self.session.request(method, url, **kwargs)
             
+            self._ease_off(response)
+
             # Handle authentication errors
             if response.status_code == 401:
                 raise DiscogsAuthError("Authentication failed. Check your tokens.")

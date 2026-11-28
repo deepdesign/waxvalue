@@ -28,6 +28,10 @@ import { VinylFactsCard } from '@/components/VinylFactsCard'
 import { EditableSuggestedPrice } from '@/components/EditableSuggestedPrice'
 import { priceStatus } from '@/lib/pricing'
 
+// Spaced out, as the website limits how many requests it accepts
+const SCAN_RECONNECT_DELAY_MS = 8000
+const MAX_SCAN_RECONNECTS = 30
+
 // Quick clicks on the price arrows would otherwise fill the screen with messages
 const MAX_PRICE_ADJUST_TOASTS = 3
 const priceAdjustToastIds: string[] = []
@@ -283,7 +287,21 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
     }
   }, [])
 
+  // Reconnecting to a running scan after the connection drops
+  const reconnectsRef = useRef(0)
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const isMountedRef = useRef(true)
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+      clearTimeout(reconnectTimerRef.current)
+    }
+  }, [])
+
   const fetchSuggestions = async ({ refresh = false } = {}) => {
+    // Set once the server is sending the scan, so a later failure means a dropped connection
+    let following = false
     let abortController: AbortController | null = null
     
     try {
@@ -346,6 +364,14 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       }
       
       if (!response.ok) {
+        // The website allows only so many requests a minute. Any scan carries on, so ask again shortly
+        if (response.status === 429 && reconnectsRef.current < MAX_SCAN_RECONNECTS) {
+          if (isMountedRef.current) {
+            reconnectsRef.current += 1
+            reconnectTimerRef.current = setTimeout(() => fetchSuggestions({ refresh }), SCAN_RECONNECT_DELAY_MS)
+          }
+          return
+        }
         localStorage.removeItem('waxvalue_analysis_progress')
         const errorData = await response.json().catch(() => ({}))
         const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
@@ -404,6 +430,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       const newSuggestions: PriceSuggestion[] = []
       // Set once the server says how the scan ended
       let finished = false
+      following = true
       
       if (!reader) {
         throw new Error('No response body reader available')
@@ -466,6 +493,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                       originalIndex: index
                     }))
                     finished = true
+                    reconnectsRef.current = 0
                     setSuggestions(suggestionsWithIndex)
                     // New results replace the old rows, so forget what was applied or selected
                     setAppliedItems(new Set())
@@ -552,6 +580,15 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       
     } catch (error) {
       console.error('Failed to fetch suggestions:', error)
+      if (following && reconnectsRef.current < MAX_SCAN_RECONNECTS) {
+        // A page that has been left needs no reconnection; returning to it makes a new one
+        if (isMountedRef.current) {
+          reconnectsRef.current += 1
+          reconnectTimerRef.current = setTimeout(() => fetchSuggestions(), SCAN_RECONNECT_DELAY_MS)
+        }
+        return
+      }
+      reconnectsRef.current = 0
       toast.error('Failed to load pricing suggestions')
       setProcessingProgress(prev => ({
         ...prev,
@@ -1082,9 +1119,9 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
             {/* Progress Indicator with Gradient */}
           <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-3 mb-3 overflow-hidden">
             <div 
-                className="h-3 rounded-full transition-all duration-500 ease-out bg-gradient-to-r from-cyan-500 via-purple-500 to-pink-500"
+                className="progress-flow h-3 rounded-full transition-all duration-500 ease-out"
               style={{
-                width: `${isCountingInventory ? 25 : processingProgress.total > 0 ? Math.min((processingProgress.current / processingProgress.total) * 100, 100) : 0}%`
+                width: `${!isCountingInventory && processingProgress.total > 0 ? Math.min(Math.max((processingProgress.current / processingProgress.total) * 100, 2), 100) : 25}%`
               }}
             ></div>
           </div>

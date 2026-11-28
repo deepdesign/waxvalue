@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from 'next/server'
 const rateLimitStore = new Map<string, { count: number; resetTime: number }>()
 
 const RATE_LIMIT_WINDOW = 60 * 1000 // 1 minute
-const RATE_LIMIT_MAX_REQUESTS = 10 // Max requests per window
+const RATE_LIMIT_MAX_REQUESTS = 60 // Max requests per window; each page opened uses several
 
 /**
  * Rate limiting middleware

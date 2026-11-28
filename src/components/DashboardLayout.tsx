@@ -376,8 +376,8 @@ export const DashboardLayout = memo(function DashboardLayout({ children, wide = 
                   </p>
                   <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2 mt-1.5 max-w-xs overflow-hidden">
                     <div 
-                      className="h-2 rounded-full transition-all duration-300 bg-gradient-to-r from-cyan-500 via-purple-500 to-pink-500"
-                      style={{ width: `${analysisProgress.total > 0 ? (analysisProgress.current / analysisProgress.total) * 100 : 25}%` }}
+                      className="progress-flow h-2 rounded-full transition-all duration-300"
+                      style={{ width: `${analysisProgress.total > 0 ? Math.min(Math.max((analysisProgress.current / analysisProgress.total) * 100, 2), 100) : 25}%` }}
                     />
                   </div>
                 </div>

@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 from discogs_client import DiscogsOAuth, DiscogsClient
 from pricing import get_copies_for_sale, get_listing_currency, match_price_suggestion, record_applied_prices
+from scans import follow, running_scan, start_or_join
 
 # Load environment variables
 load_dotenv()
@@ -20,10 +21,6 @@ load_dotenv()
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-
-# Global lock to prevent concurrent analysis
-# Format: {session_id: {'locked': True, 'start_time': timestamp}}
-analysis_lock = {}
 
 def get_user_inventory_all_pages(client: DiscogsClient, username: str, first_page_data: Dict[str, Any] = None) -> List[Dict[str, Any]]:
     """Fetch all pages of user inventory"""
@@ -620,6 +617,10 @@ async def get_suggestions_stream(session_id: str = None, refresh: bool = False):
     user = require_auth(session_id)
     require_discogs_auth(user)
     
+    scan = running_scan(session_id)
+    if scan:
+        return StreamingResponse(follow(scan), media_type="text/event-stream")
+
     # Check for existing complete cached data. A refresh asks for a new scan instead.
     session = session_manager.get_session(session_id)
     cached_suggestions = [] if refresh else session.get("suggestions", [])
@@ -666,67 +667,10 @@ async def get_suggestions_stream(session_id: str = None, refresh: bool = False):
         
         return StreamingResponse(stream_cached(), media_type="text/event-stream")
     
-    # Check if analysis is already running for this session (with timeout)
-    LOCK_TIMEOUT = 1800  # 30 minutes
-    current_time = time.time()
-    
-    if session_id in analysis_lock:
-        lock_data = analysis_lock[session_id]
-        lock_age = current_time - lock_data.get('start_time', current_time)
-        
-        if lock_age < LOCK_TIMEOUT:
-            # Lock is still valid - stream current progress from session data
-            logger.warning(f"Analysis already running for session {session_id[:10]}... (running for {int(lock_age)}s) - will stream current progress")
-            
-            async def stream_current_progress():
-                # Get current suggestions from session to show progress
-                session_data = session_manager.get_session(session_id) or {}
-                session_suggestions = session_data.get("suggestions", [])
-                session_total = session_data.get("inventory_count", 0)
-                
-                # Send total if we have it
-                if session_total > 0:
-                    yield f"data: {json.dumps({'type': 'total', 'total': session_total})}\n\n"
-                
-                # Send current progress
-                current_count = len(session_suggestions)
-                if current_count > 0 and session_total > 0:
-                    yield f"data: {json.dumps({'type': 'progress', 'current': current_count, 'total': session_total})}\n\n"
-                
-                # Stream existing suggestions so far
-                for suggestion in session_suggestions:
-                    yield f"data: {json.dumps({'type': 'suggestion', 'suggestion': suggestion})}\n\n"
-                
-                # Keep connection open and poll for updates until analysis completes
-                while session_id in analysis_lock:
-                    await asyncio.sleep(2)
-                    # Check if analysis completed
-                    session_data = session_manager.get_session(session_id) or {}
-                    updated_suggestions = session_data.get("suggestions", [])
-                    if len(updated_suggestions) > current_count:
-                        # New suggestions added - stream them
-                        for suggestion in updated_suggestions[current_count:]:
-                            yield f"data: {json.dumps({'type': 'suggestion', 'suggestion': suggestion})}\n\n"
-                        current_count = len(updated_suggestions)
-                        yield f"data: {json.dumps({'type': 'progress', 'current': current_count, 'total': session_total})}\n\n"
-                
-                # Analysis complete - send final event
-                final_session = session_manager.get_session(session_id) or {}
-                final_suggestions = final_session.get("suggestions", [])
-                yield f"data: {json.dumps({'type': 'complete', 'suggestions': final_suggestions, 'totalItems': len(final_suggestions)})}\n\n"
-            
-            return StreamingResponse(stream_current_progress(), media_type="text/event-stream")
-        else:
-            # Lock expired, clear it
-            logger.warning(f"Analysis lock expired for session {session_id[:10]}... (age: {int(lock_age)}s), clearing stale lock")
-            del analysis_lock[session_id]
-    
     def generate_suggestions():
-        # Set lock to prevent concurrent analysis
-        analysis_lock[session_id] = {'locked': True, 'start_time': time.time()}
         # Reset analysis_complete flag to indicate fresh analysis
         session_manager.update_session_data(session_id, "analysis_complete", False)
-        logger.info(f"Started analysis for session {session_id[:10]}... (lock acquired)")
+        logger.info(f"Started analysis for session {session_id[:10]}...")
         
         try:
             # Initialize Discogs client
@@ -977,12 +921,11 @@ async def get_suggestions_stream(session_id: str = None, refresh: bool = False):
             logger.error(f"Error in streaming suggestions: {e}")
             yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
         finally:
-            # Release lock
-            if session_id in analysis_lock:
-                del analysis_lock[session_id]
-                logger.info(f"Analysis completed for session {session_id[:10]}... (lock released)")
-    
-    return StreamingResponse(generate_suggestions(), media_type="text/event-stream")
+            logger.info(f"Analysis ended for session {session_id[:10]}...")
+
+    # The scan carries on by itself, so leaving the page does not stop it
+    scan = start_or_join(session_id, generate_suggestions)
+    return StreamingResponse(follow(scan), media_type="text/event-stream")
 
 @app.get("/inventory/suggestions")
 async def get_suggestions(session_id: str = None):
