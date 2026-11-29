@@ -93,12 +93,8 @@ export function VinylFactsCard() {
   }, [shuffledFacts.length])
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-8 overflow-hidden relative">
-      {/* Animated Gradient Background */}
-      <div className="absolute inset-0 bg-gradient-to-br from-cyan-500/5 via-purple-500/5 to-pink-500/5 animate-gradient-shift-bg"></div>
-      
-      {/* Content */}
-      <div className="relative z-10">
+    <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-8 overflow-hidden">
+      <div>
         <div className="text-center mb-4">
           <div className="text-3xl mb-2">🎵</div>
           <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
@@ -119,10 +115,6 @@ export function VinylFactsCard() {
       </div>
 
       <style jsx>{`
-        @keyframes gradient-shift-bg {
-          0%, 100% { opacity: 0.3; }
-          50% { opacity: 0.6; }
-        }
         @keyframes fact-slide-in {
           from {
             opacity: 0;
@@ -132,9 +124,6 @@ export function VinylFactsCard() {
             opacity: 1;
             transform: translateX(0);
           }
-        }
-        .animate-gradient-shift-bg {
-          animation: gradient-shift-bg 4s ease-in-out infinite;
         }
         .animate-fact-slide-in {
           animation: fact-slide-in 0.5s ease-out;
