@@ -123,18 +123,18 @@ export default function SettingsPage() {
       {/* Not shown, but names the page for screen readers */}
       <h1 className="sr-only">Settings</h1>
       <div className="space-y-8">
-        <div className="space-y-6">
+        <div className="divide-y divide-gray-200 dark:divide-gray-700">
           {/* Discogs Account */}
           <DiscogsConnectionCard user={user} />
 
           {/* Display & Analysis Settings */}
-          <SettingsCard />
+          <SettingsCard currency={userProfile?.curr_abbr} />
 
           {/* User Profile Information */}
           {user?.accessToken && (
-            <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700">
+            <div className="py-8">
               {/* Header */}
-              <div className="p-6 border-b border-gray-200 dark:border-gray-700">
+              <div className="max-w-2xl">
                 <div className="flex items-start justify-between">
                   <div>
                     <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Discogs profile</h2>
@@ -157,7 +157,7 @@ export default function SettingsPage() {
               </div>
               
               {/* Content */}
-              <div className="p-6">
+              <div className="max-w-2xl pt-6">
                 {profileLoading ? (
                   <div className="flex items-center justify-center py-8">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
@@ -171,7 +171,7 @@ export default function SettingsPage() {
                         <UserIcon className="h-5 w-5 text-gray-400 dark:text-gray-500" />
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Username</label>
                       </div>
-                      <p className="text-sm text-gray-900 dark:text-gray-100 font-mono bg-gray-50 dark:bg-gray-700 px-3 py-2 rounded-lg">
+                      <p className="text-sm text-gray-900 dark:text-gray-100 font-mono bg-gray-100 dark:bg-gray-800 px-3 py-2 rounded-lg">
                         {userProfile.username || 'Not available'}
                       </p>
                     </div>
@@ -182,7 +182,7 @@ export default function SettingsPage() {
                         <UserIcon className="h-5 w-5 text-gray-400 dark:text-gray-500" />
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Real Name</label>
                       </div>
-                      <p className="text-sm text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-700 px-3 py-2 rounded-lg">
+                      <p className="text-sm text-gray-900 dark:text-gray-100 bg-gray-100 dark:bg-gray-800 px-3 py-2 rounded-lg">
                         {userProfile.name || 'Not provided'}
                       </p>
                     </div>
@@ -193,7 +193,7 @@ export default function SettingsPage() {
                         <MapPinIcon className="h-5 w-5 text-gray-400 dark:text-gray-500" />
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Location</label>
                       </div>
-                      <p className="text-sm text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-700 px-3 py-2 rounded-lg">
+                      <p className="text-sm text-gray-900 dark:text-gray-100 bg-gray-100 dark:bg-gray-800 px-3 py-2 rounded-lg">
                         {userProfile.location || 'Not provided'}
                       </p>
                     </div>
@@ -204,7 +204,7 @@ export default function SettingsPage() {
                         <CurrencyDollarIcon className="h-5 w-5 text-gray-400 dark:text-gray-500" />
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Currency</label>
                       </div>
-                      <p className="text-sm text-gray-900 dark:text-gray-100 font-mono bg-gray-50 dark:bg-gray-700 px-3 py-2 rounded-lg">
+                      <p className="text-sm text-gray-900 dark:text-gray-100 font-mono bg-gray-100 dark:bg-gray-800 px-3 py-2 rounded-lg">
                         {userProfile.curr_abbr || 'Not set'}
                       </p>
                     </div>
@@ -220,7 +220,7 @@ export default function SettingsPage() {
                           href={userProfile.home_page.startsWith('http') ? userProfile.home_page : `https://${userProfile.home_page}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-sm text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 bg-gray-50 dark:bg-gray-700 px-3 py-2 rounded-lg block"
+                          className="text-sm text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 bg-gray-100 dark:bg-gray-800 px-3 py-2 rounded-lg block"
                         >
                           {userProfile.home_page}
                         </a>
@@ -231,7 +231,7 @@ export default function SettingsPage() {
                     {userProfile.profile && (
                       <div className="space-y-2 md:col-span-2">
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Bio</label>
-                        <p className="text-sm text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-gray-700 px-3 py-2 rounded-lg">
+                        <p className="text-sm text-gray-900 dark:text-gray-100 bg-gray-100 dark:bg-gray-800 px-3 py-2 rounded-lg">
                           {userProfile.profile}
                         </p>
                       </div>

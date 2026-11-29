@@ -3,7 +3,6 @@
 import { useState, useEffect, useMemo, useRef, forwardRef, useImperativeHandle, useCallback, memo } from 'react'
 import Image from 'next/image'
 import {
-  CheckIcon,
   XMarkIcon,
   EyeIcon,
   EyeSlashIcon,
@@ -14,18 +13,20 @@ import {
   ExclamationTriangleIcon,
   DocumentMagnifyingGlassIcon,
   ClockIcon,
-  ArrowUturnLeftIcon,
 } from '@heroicons/react/24/outline'
 import { PriceSuggestion, FilterState } from '@/types'
 import { FilterState as TableFilterState } from './FiltersBar'
 import { ApiClient, RepriceResponse, RepriceItemResult, Decision } from '@/lib/apiClient'
 import { Button } from '@/components/ui/Button'
 import { formatCurrency } from '@/lib/utils'
-import { loadUserSettings, UserSettings } from '@/lib/userSettings'
+import { loadUserSettings, rowPadding, UserSettings } from '@/lib/userSettings'
 import toast from 'react-hot-toast'
 import { useInventory } from '@/contexts/InventoryContext'
 import { VinylFactsCard } from '@/components/VinylFactsCard'
-import { EditableSuggestedPrice } from '@/components/EditableSuggestedPrice'
+import { ApplyButton, PriceControl } from '@/components/PriceControls'
+import { SuggestionList } from '@/components/SuggestionList'
+import { TablePagination } from '@/components/TablePagination'
+import { BulkBar } from '@/components/BulkBar'
 import { priceStatus } from '@/lib/pricing'
 
 // Spaced out, as the website limits how many requests it accepts
@@ -223,17 +224,11 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
   
   // Bulk selection state
   const [isSelectAll, setIsSelectAll] = useState(false)
+  // The rows changed by the last bulk apply, for "Undo all"
+  const [lastBulk, setLastBulk] = useState<number[]>([])
   const api = new ApiClient({ baseUrl: '/api/backend' })
 
   useEffect(() => {
-    // Ensure sortConfig is set to default (priceDelta desc) if not already set
-    if (!sortConfig.key) {
-      setSortConfig({
-        key: 'priceDelta',
-        direction: 'desc'
-      })
-    }
-    
     // Check if analysis is still running (restored from localStorage)
     const progressData = localStorage.getItem('waxvalue_analysis_progress')
     const analysisStillRunning = progressData ? JSON.parse(progressData).isRunning : false
@@ -243,7 +238,11 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
     if (!hasInitialized) {
       // Don't set loading true here - let fetchSuggestions handle it
       // This prevents flickering when cached data is returned instantly
-      fetchSuggestions()
+      if (userSettings.autoAnalyzeOnLogin !== false || analysisStillRunning) {
+        fetchSuggestions()
+      } else {
+        setIsLoading(false)
+      }
     } else if (analysisStillRunning) {
       // Analysis is still running from a previous session - restore loading state
       setIsLoading(true)
@@ -263,14 +262,6 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       const newSettings = loadUserSettings()
       setUserSettings(newSettings)
       setItemsPerPage(newSettings.itemsPerPage)
-      // Only update sortConfig if user changes default sort in settings
-      // Don't override if user has manually changed sorting
-      if (newSettings.defaultSort) {
-        setSortConfig({
-          key: newSettings.defaultSort as 'currentPrice' | 'priceDelta' | 'priceDeltaReverse' | 'currentPriceHigh' | 'currentPriceLow' | 'artist' | 'condition' | 'status' | 'copiesForSale' | null,
-          direction: 'desc'
-        })
-      }
     }
 
     window.addEventListener('storage', handleStorageChange)
@@ -689,12 +680,16 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
           aValue = a.copiesForSale ?? unknown
           bValue = b.copiesForSale ?? unknown
         } else if (sortConfig.key === 'condition') {
-          // Sort condition by quality: Mint → Near Mint → Very Good+ → Very Good → Good
-          const conditionOrder: { [key: string]: number } = { 'M': 0, 'NM': 1, 'VG+': 2, 'VG': 3, 'G+': 4, 'G': 5 }
-          const aCondition = (a.condition || '').split(',')[0].trim() // Get first condition
-          const bCondition = (b.condition || '').split(',')[0].trim()
-          aValue = conditionOrder[aCondition] ?? 6
-          bValue = conditionOrder[bCondition] ?? 6
+          // By media grade, from Mint down to Poor. Ungraded copies stay at the bottom
+          const grades = ['M', 'NM', 'VG+', 'VG', 'G+', 'G', 'F', 'P']
+          const unknown = sortConfig.direction === 'asc' ? Infinity : -1
+          const rank = (condition?: string) => {
+            const grade = (condition || '').split(',')[0].replace(/^Media:\s*/, '').trim()
+            const index = grades.indexOf(grade)
+            return index === -1 ? unknown : index
+          }
+          aValue = rank(a.condition)
+          bValue = rank(b.condition)
         } else {
           // Sort by current price or other numeric fields
           aValue = a[sortConfig.key!]
@@ -752,6 +747,8 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
   const paginatedSuggestions = filteredAndSortedSuggestions.slice(startIndex, endIndex)
+  // Phones and tablets keep the earlier pages on screen and add to them
+  const listSuggestions = filteredAndSortedSuggestions.slice(0, endIndex)
 
   const handleResort = () => {
     setResortCount(count => count + 1)
@@ -788,6 +785,11 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
     }
   }
 
+  const handleSetAll = (selected: boolean) => {
+    setSelectedItems(selected ? new Set(listSuggestions.map(s => s.listingId)) : new Set())
+    setIsSelectAll(selected)
+  }
+
   // Shows rows as applied at once, then records the new current price after a short pause
   const markApplied = (sent: Map<number, number>) => {
     setAppliedItems(prev => new Set([...Array.from(prev), ...Array.from(sent.keys())]))
@@ -808,6 +810,48 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
         )
       }, 2000))
     })
+  }
+
+  const undoableIds = lastBulk.filter(id => appliedItems.has(id))
+
+  // Puts back every price from the last bulk apply
+  const handleUndoAll = async () => {
+    const items = suggestions
+      .filter(s => undoableIds.includes(s.listingId) && s.originalPrice !== undefined)
+      .map(s => ({ listingId: s.listingId, newPrice: s.originalPrice as number }))
+    if (items.length === 0) return
+
+    try {
+      setIsApplying(true)
+      const result = await api.bulkApplyPrices(items) as any
+      const restored = new Map<number, number>(
+        items
+          .filter(i => (result.results ?? []).some((r: any) => r.success && r.listingId === i.listingId))
+          .map(i => [i.listingId, i.newPrice])
+      )
+
+      restored.forEach((_, listingId) => clearTimeout(applyTimersRef.current.get(listingId)))
+      setAppliedItems(prev => new Set(Array.from(prev).filter(id => !restored.has(id))))
+      setSuggestions(prevSuggestions =>
+        prevSuggestions.map(s => {
+          const price = restored.get(s.listingId)
+          return price === undefined
+            ? s
+            : { ...s, currentPrice: price, originalPrice: undefined, status: priceStatus(price, s.suggestedPrice) }
+        })
+      )
+      setLastBulk(prev => prev.filter(id => !restored.has(id)))
+
+      if (restored.size > 0) toast.success(`Restored ${restored.size} price${restored.size === 1 ? '' : 's'}`)
+      if (restored.size < items.length) {
+        toast.error(`${items.length - restored.size} prices could not be changed back`)
+      }
+    } catch (error: any) {
+      console.error('Undo all error:', error)
+      toast.error(`Couldn't undo: ${error.message || 'the prices were not changed back'}`)
+    } finally {
+      setIsApplying(false)
+    }
   }
 
   const handleBulkApply = async () => {
@@ -846,6 +890,8 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
         toast.error(`${result.errors} items failed to update: ${errorMsg}`)
       }
 
+      setLastBulk(Array.from(succeeded))
+
       // Clear selection after successful apply
       setSelectedItems(new Set())
       setIsSelectAll(false)
@@ -874,6 +920,14 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
         }
       }
     })
+  }
+
+  /** Tells screen readers which column orders the table */
+  const ariaSort = (...keys: string[]) => {
+    if (!sortConfig.key || !keys.includes(sortConfig.key)) return undefined
+    // "priceDelta" orders by suggested minus current, the reverse of the figure shown
+    const ascending = (sortConfig.direction === 'asc') !== (sortConfig.key === 'priceDelta')
+    return ascending ? 'ascending' : 'descending'
   }
 
   const setApplyingState = (listingId: number, applying: boolean) => {
@@ -1018,7 +1072,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
       showPriceAdjustToast(
         typedPrice !== undefined
           ? `Suggested price set to ${formatCurrency(typedPrice, suggestion.currency)}`
-          : `Suggested price ${adjustment > 0 ? 'increased' : 'decreased'} by $${Math.abs(adjustment)}`
+          : `Suggested price ${adjustment > 0 ? 'increased' : 'decreased'} by ${formatCurrency(Math.abs(adjustment), suggestion.currency)}`
       )
 
       saveSuggestedPrice(listingId, newSuggestedPrice)
@@ -1160,10 +1214,11 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
   return (
     <div className="space-y-6">
       {/* Pricing Suggestions Table - Responsive */}
-      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
+      <div>
         {/* Header */}
-        <div className="p-6 border-b border-gray-100 dark:border-gray-700">
-          <div className="flex items-center justify-between">
+        <div className="py-6 border-b border-gray-200 dark:border-gray-700">
+          {/* Last run sits on the subtitle's line, or under it on phones */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-x-4">
             <div>
               <h2 className="text-2xl font-semibold text-gray-800 dark:text-white/90">
                 Pricing suggestions
@@ -1171,8 +1226,8 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
               <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Review and manage suggested price changes for your inventory</p>
             </div>
             {lastRunDate && (
-              <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
-                <ClockIcon className="h-3 w-3 mr-1" />
+              <div className="flex shrink-0 items-center text-xs leading-5 text-gray-500 dark:text-gray-400">
+                <ClockIcon className="h-3.5 w-3.5 mr-1.5" />
                 Last run: {new Date(lastRunDate).toLocaleString('en-AU', { 
                   day: '2-digit',
                   month: '2-digit', 
@@ -1188,35 +1243,35 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
           
           {/* Pricing Summary Statistics */}
           {pricingStats.total > 0 && (
-            <div className="mt-6 grid grid-cols-3 gap-4">
+            <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2 sm:gap-4">
               {/* Overpriced */}
-              <div className="bg-red-50 dark:bg-red-900/20 rounded-lg p-4 border border-red-100 dark:border-red-800/30">
-                <div className="text-xs font-medium text-red-700 dark:text-red-400 mb-1">Overpriced</div>
-                <div className="flex items-baseline gap-1.5">
-                  <div className="text-2xl font-bold text-red-600 dark:text-red-400">{pricingStats.overpriced}</div>
-                  <div className="text-sm text-red-600/70 dark:text-red-400/70">
+              <div className="bg-green-50 dark:bg-green-900/20 min-w-0 break-words rounded-lg p-3 sm:p-4 border border-green-100 dark:border-green-800/30">
+                <div className="text-xs font-medium text-green-700 dark:text-green-400 mb-1">Overpriced</div>
+                <div className="flex flex-wrap items-baseline gap-x-1.5">
+                  <div className="text-2xl font-bold text-green-600 dark:text-green-400">{pricingStats.overpriced}</div>
+                  <div className="text-sm text-green-700 dark:text-green-300">
                     ({pricingStats.total > 0 ? Math.round((pricingStats.overpriced / pricingStats.total) * 100) : 0}%)
                   </div>
                 </div>
               </div>
               
               {/* Underpriced */}
-              <div className="bg-green-50 dark:bg-green-900/20 rounded-lg p-4 border border-green-100 dark:border-green-800/30">
-                <div className="text-xs font-medium text-green-700 dark:text-green-400 mb-1">Underpriced</div>
-                <div className="flex items-baseline gap-1.5">
-                  <div className="text-2xl font-bold text-green-600 dark:text-green-400">{pricingStats.underpriced}</div>
-                  <div className="text-sm text-green-600/70 dark:text-green-400/70">
+              <div className="bg-red-50 dark:bg-red-900/20 min-w-0 break-words rounded-lg p-3 sm:p-4 border border-red-100 dark:border-red-800/30">
+                <div className="text-xs font-medium text-red-700 dark:text-red-400 mb-1">Underpriced</div>
+                <div className="flex flex-wrap items-baseline gap-x-1.5">
+                  <div className="text-2xl font-bold text-red-600 dark:text-red-400">{pricingStats.underpriced}</div>
+                  <div className="text-sm text-red-700 dark:text-red-300">
                     ({pricingStats.total > 0 ? Math.round((pricingStats.underpriced / pricingStats.total) * 100) : 0}%)
                   </div>
                 </div>
               </div>
               
               {/* Fairly Priced */}
-              <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-4 border border-blue-100 dark:border-blue-800/30">
+              <div className="bg-blue-50 dark:bg-blue-900/20 min-w-0 break-words rounded-lg p-3 sm:p-4 border border-blue-100 dark:border-blue-800/30">
                 <div className="text-xs font-medium text-blue-700 dark:text-blue-400 mb-1">Fairly priced</div>
-                <div className="flex items-baseline gap-1.5">
+                <div className="flex flex-wrap items-baseline gap-x-1.5">
                   <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">{pricingStats.fairlyPriced}</div>
-                  <div className="text-sm text-blue-600/70 dark:text-blue-400/70">
+                  <div className="text-sm text-blue-700 dark:text-blue-300">
                     ({pricingStats.total > 0 ? Math.round((pricingStats.fairlyPriced / pricingStats.total) * 100) : 0}%)
                   </div>
                 </div>
@@ -1226,11 +1281,10 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
         </div>
         
         {/* Filters Row */}
-        <div className="p-4 sm:p-6 border-b border-gray-100 dark:border-gray-700">
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-3">
-              {/* Items Count - Left side on desktop, top on mobile */}
-              <div className="text-sm text-gray-500 dark:text-gray-400 order-1 sm:order-none">
+        <div className="py-4 sm:py-6 border-b border-gray-200 dark:border-gray-700">
+            <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-x-4 md:gap-y-1.5 xl:gap-y-3">
+              {/* Items count */}
+              <div className="order-2 text-sm text-gray-500 dark:text-gray-400 md:order-1 md:mr-auto">
                 Showing {filteredAndSortedSuggestions.length} of {actualTotalItems || suggestions.length} items for sale
                 {isOrderOutOfDate && (
                   <>
@@ -1247,10 +1301,8 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                 )}
               </div>
               
-              {/* Filters and Actions - Right side on desktop, bottom on mobile */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 order-2 sm:order-none">
               {/* Price Direction Button Group */}
-                <div className="grid grid-cols-3 sm:inline-flex rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-theme-xs overflow-hidden">
+                <div className="order-3 flex flex-wrap md:order-4 md:mr-auto md:inline-flex xl:order-2 xl:mr-0 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-theme-xs overflow-hidden">
                 <button
                   onClick={() => {
                     const newFilters = { ...filters, priceDirection: '' }
@@ -1259,9 +1311,9 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                   }}
                   aria-label="Show all price directions"
                   title="Show all price directions"
-                  className={`px-3 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-medium transition-colors ${
+                  className={`flex-1 whitespace-nowrap md:flex-none focus-visible:!-outline-offset-2 px-3 sm:px-4 py-2 sm:py-2.5 text-sm font-medium transition-colors ${
                     !filters?.priceDirection
-                      ? 'bg-primary-600 dark:bg-primary-500 text-white'
+                      ? 'bg-primary-600 text-white'
                       : 'text-gray-700 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/[0.03] hover:text-gray-800 dark:hover:text-gray-200'
                     } sm:rounded-l-lg`}
                 >
@@ -1275,9 +1327,9 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                   }}
                   aria-label="Filter by underpriced items"
                   title="Filter by underpriced items"
-                  className={`px-3 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-medium transition-colors sm:border-l border-gray-200 dark:border-gray-700 ${
+                  className={`flex-1 whitespace-nowrap md:flex-none focus-visible:!-outline-offset-2 px-3 sm:px-4 py-2 sm:py-2.5 text-sm font-medium transition-colors sm:border-l border-gray-200 dark:border-gray-700 ${
                       filters?.priceDirection === 'underpriced'
-                      ? 'bg-primary-600 dark:bg-primary-500 text-white'
+                      ? 'bg-primary-600 text-white'
                       : 'text-gray-700 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/[0.03] hover:text-gray-800 dark:hover:text-gray-200'
                     }`}
                 >
@@ -1291,9 +1343,9 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                   }}
                   aria-label="Filter by overpriced items"
                   title="Filter by overpriced items"
-                  className={`px-3 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-medium transition-colors sm:border-l border-gray-200 dark:border-gray-700 sm:rounded-r-lg ${
+                  className={`flex-1 whitespace-nowrap md:flex-none focus-visible:!-outline-offset-2 px-3 sm:px-4 py-2 sm:py-2.5 text-sm font-medium transition-colors sm:border-l border-gray-200 dark:border-gray-700 sm:rounded-r-lg ${
                       filters?.priceDirection === 'overpriced'
-                      ? 'bg-primary-600 dark:bg-primary-500 text-white'
+                      ? 'bg-primary-600 text-white'
                       : 'text-gray-700 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/[0.03] hover:text-gray-800 dark:hover:text-gray-200'
                     }`}
                 >
@@ -1302,7 +1354,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
               </div>
 
                 {/* Show Fairly Priced Checkbox */}
-                <div className="flex items-center">
+                <div className="order-4 flex items-center md:order-5 xl:order-3">
                     <label className="flex items-center">
                       <input
                         type="checkbox"
@@ -1316,27 +1368,29 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                         title="Show items that are priced within the minimum change threshold. Unchecked to focus on items needing significant price changes."
                         className="table-checkbox"
                       />
-                      <span className="ml-2 text-xs sm:text-sm text-gray-700 dark:text-gray-300">
+                      <span className="ml-2 text-sm text-gray-700 dark:text-gray-300">
                         Show fairly priced{' '}
                         <a
                           href="/settings"
                           className="text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 underline"
                           title="Adjust threshold in settings"
                         >
-                          (${userSettings.minPriceChangeThreshold || 1} threshold)
+                          ({formatCurrency(userSettings.minPriceChangeThreshold || 1, suggestions[0]?.currency || 'USD')} threshold)
                         </a>
                       </span>
                     </label>
                 </div>
-              </div>
 
-              {/* Refresh Analysis Button - Moved to right side */}
+              {/* Starts the second line on tablets */}
+              <div className="hidden md:order-3 md:block md:basis-full xl:hidden" />
+
+              {/* Refresh analysis */}
                 <button
                   onClick={handleSimulateSelection}
                   disabled={isLoading}
                   aria-label="Re-analyse your entire Discogs inventory to get fresh pricing suggestions for all items"
                   title="Re-analyse your entire Discogs inventory to get fresh pricing suggestions for all items"
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-2.5 text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-400 shadow-theme-xs hover:bg-gray-50 dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400 disabled:opacity-50"
+                  className="order-1 w-full md:order-2 md:w-auto xl:order-4 inline-flex items-center justify-center gap-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-400 shadow-theme-xs hover:bg-gray-50 dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400 disabled:opacity-50"
                 >
                   <svg
                     className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`}
@@ -1354,64 +1408,13 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                   {isLoading ? 'Refreshing...' : 'Refresh analysis'}
                 </button>
             </div>
-          </div>
         </div>
-
-        {/* Bulk Actions Row */}
-        {selectedItems.size > 0 && (
-          <div className="flex items-center justify-between px-6 py-4 bg-blue-50 dark:bg-blue-900/20 border-b border-blue-200 dark:border-blue-800">
-            <div className="flex items-center space-x-4">
-              <span className="text-sm font-medium text-blue-700 dark:text-blue-300">
-                {selectedItems.size} item{selectedItems.size !== 1 ? 's' : ''} selected
-              </span>
-              <button
-                onClick={() => {
-                  setSelectedItems(new Set())
-                  setIsSelectAll(false)
-                }}
-                aria-label="Clear selection"
-                title="Clear selection"
-                className="text-sm text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 underline"
-              >
-                Clear selection
-              </button>
-            </div>
-            
-            <div className="flex items-center space-x-3">
-              <button
-                onClick={handleBulkApply}
-                disabled={isApplying || Array.from(selectedItems).some(id => invalidPriceIds.has(id))}
-                aria-label={`Apply suggested prices to ${selectedItems.size} selected item${selectedItems.size !== 1 ? 's' : ''}`}
-                title={`Apply suggested prices to ${selectedItems.size} selected item${selectedItems.size !== 1 ? 's' : ''}`}
-                className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200"
-              >
-                {isApplying ? (
-                  <>
-                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    Applying...
-                  </>
-                ) : (
-                  <>
-                    <svg className="-ml-1 mr-2 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                    </svg>
-                    Apply to selected
-                  </>
-                )}
-              </button>
-              
-            </div>
-          </div>
-        )}
 
         {/* Desktop Table */}
         {totalItems > 0 && (
-          <div className="w-full overflow-x-auto hidden xl:block">
-          <table className="min-w-full">
-          <thead className="bg-gray-50 dark:bg-gray-800">
+          <div className="w-full hidden xl:block">
+          <table style={{ '--row-pad': rowPadding(userSettings.viewDensity) } as React.CSSProperties} className="min-w-full [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-gray-50 dark:[&_thead_th]:bg-gray-900 [&_thead_th]:shadow-[inset_0_-1px_0_#e5e7eb] dark:[&_thead_th]:shadow-[inset_0_-1px_0_#374151] [&_td]:px-4 [&_th]:px-4 [&_td]:align-top [&_th]:whitespace-nowrap [&_td:first-child]:pl-0 [&_td:last-child]:pr-0 [&_th:first-child]:pl-0 [&_th:last-child]:pr-0">
+          <thead>
               <tr className="border-gray-200 border-y dark:border-gray-700">
                 <th className="w-8 px-3 py-3 text-left">
                   <input
@@ -1423,7 +1426,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                     className="table-checkbox"
                   />
                 </th>
-                <th className="w-64 px-6 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                <th aria-sort={ariaSort('artist')} className="w-64 px-6 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                   <button
                     onClick={() => handleSort('artist')}
                     aria-label={`Sort by release ${sortConfig.key === 'artist' ? (sortConfig.direction === 'asc' ? '(ascending)' : '(descending)') : ''}`}
@@ -1438,7 +1441,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                     </svg>
                   </button>
                 </th>
-                <th className="w-16 px-6 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                <th aria-sort={ariaSort('condition')} className="w-16 px-6 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                   <button
                     onClick={() => handleSort('condition')}
                     aria-label={`Sort by condition ${sortConfig.key === 'condition' ? (sortConfig.direction === 'asc' ? '(ascending)' : '(descending)') : ''}`}
@@ -1453,7 +1456,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                     </svg>
                   </button>
                 </th>
-                <th className="w-20 px-6 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                <th aria-sort={ariaSort('copiesForSale')} className="w-20 px-6 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                   <div className="flex items-center justify-end">
                     <button
                       onClick={() => handleSort('copiesForSale')}
@@ -1470,7 +1473,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                     </button>
                   </div>
                 </th>
-                <th className="w-20 px-6 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                <th aria-sort={ariaSort('currentPriceHigh', 'currentPriceLow')} className="w-20 px-6 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                   <div className="flex items-center justify-end">
                     <button
                       onClick={() => handleSort('currentPriceHigh')}
@@ -1487,7 +1490,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                     </button>
                   </div>
                 </th>
-                <th className="w-20 px-6 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                <th aria-sort={ariaSort('priceDelta')} className="w-20 px-6 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                   <div className="flex items-center justify-end">
                     <button
                       onClick={() => handleSort('priceDelta')}
@@ -1504,8 +1507,8 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                     </button>
                   </div>
                 </th>
-                <th className="w-20 px-6 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
-                  <div className="flex items-center justify-end">
+                <th className="w-20 px-6 py-3 text-center text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                  <div className="flex items-center justify-center">
                     <button
                       onClick={() => handleSort('priceDelta')}
                       aria-label={`Sort by suggested price ${sortConfig.key === 'priceDelta' ? (sortConfig.direction === 'asc' ? '(ascending)' : '(descending)') : ''}`}
@@ -1521,12 +1524,12 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                     </button>
                   </div>
                 </th>
-                <th className="w-24 px-6 py-3 text-left text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                <th className="w-24 px-6 py-3 text-right text-xs font-medium text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                   Apply suggested
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
               {paginatedSuggestions.map((suggestion) => {
                 const isAdjusting = adjustingListingId === suggestion.listingId
                 return (
@@ -1537,45 +1540,47 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                         ? 'bg-blue-50 dark:bg-blue-900/20 ring-2 ring-blue-300 dark:ring-blue-600'
                         : appliedItems.has(suggestion.listingId)
                         ? 'bg-green-50/50 dark:bg-green-900/10 hover:bg-green-100/50 dark:hover:bg-green-900/20'
-                        : 'hover:bg-gray-50 dark:hover:bg-gray-700'
+                        : 'hover:bg-gray-100 dark:hover:bg-gray-800'
                     }`}
                   >
-                  <td className="w-8 px-3 py-4">
-                    <input
-                      type="checkbox"
-                      checked={selectedItems.has(suggestion.listingId)}
-                      onChange={() => handleSelectItem(suggestion.listingId)}
-                      aria-label={`Select item ${suggestion.listingId}`}
-                      title={`Select item ${suggestion.listingId}`}
-                      className="table-checkbox"
-                    />
+                  <td className="w-8 px-3 py-[var(--row-pad)]">
+                    <label className="-m-3 flex p-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedItems.has(suggestion.listingId)}
+                        onChange={() => handleSelectItem(suggestion.listingId)}
+                        aria-label={`Select item ${suggestion.listingId}`}
+                        title={`Select item ${suggestion.listingId}`}
+                        className="table-checkbox"
+                      />
+                    </label>
                   </td>
-                  <td className="w-64 px-6 py-4">
+                  <td className="w-64 px-6 py-[var(--row-pad)]">
                     <div className="flex items-start space-x-3">
-                      <div className="flex-shrink-0 h-[76px] w-[76px]">
+                      <div className="h-11 w-11 flex-shrink-0">
                         <Image
-                          className="h-[76px] w-[76px] rounded object-cover border border-gray-200 dark:border-gray-700"
+                          className="h-11 w-11 rounded object-cover border border-gray-200 dark:border-gray-700"
                           src={suggestion.imageUrl || 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiBmaWxsPSIjRjNGNEY2Ii8+CjxwYXRoIGQ9Ik0yNCAxNkMyMC42ODYzIDE2IDE4IDE4LjY4NjMgMTggMjJDMjggMjUuMzEzNyAyMC42ODYzIDI4IDE4IDI4QzI4IDMxLjMxMzcgMjAuNjg2MyAzNCAyNCAzNEMyNy4zMTM3IDM0IDMwIDMxLjMxMzcgMzAgMjhDMzAgMjUuMzEzNyAyNy4zMTM3IDI4IDMwIDI4QzMwIDI0LjY4NjMgMjcuMzEzNyAyMiAyNCAyMkMyNy4zMTM3IDIyIDMwIDE5LjMxMzcgMzAgMTZDMzAgMTIuNjg2MyAyNy4zMTM3IDEwIDI0IDEwWiIgZmlsbD0iIzlDQTNBRiIvPgo8L3N2Zz4K'}
                           alt={suggestion.release?.title || 'Album cover'}
-                          width={76}
-                          height={76}
+                          width={44}
+                          height={44}
                           onError={(e) => {
                             const target = e.target as HTMLImageElement;
                             target.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiBmaWxsPSIjRjNGNEY2Ii8+CjxwYXRoIGQ9Ik0yNCAxNkMyMC42ODYzIDE2IDE4IDE4LjY4NjMgMTggMjJDMjggMjUuMzEzNyAyMC42ODYzIDI4IDE4IDI4QzI4IDMxLjMxMzcgMjAuNjg2MyAzNCAyNCAzNEMyNy4zMTM3IDM0IDMwIDMxLjMxMzcgMzAgMjhDMzAgMjUuMzEzNyAyNy4zMTM3IDI4IDMwIDI4QzMwIDI0LjY4NjMgMjcuMzEzNyAyMiAyNCAyMkMyNy4zMTM3IDIyIDMwIDE5LjMxMzcgMzAgMTZDMzAgMTIuNjg2MyAyNy4zMTM3IDEwIDI0IDEwWiIgZmlsbD0iIzlDQTNBRiIvPgo8L3N2Zz4K';
                           }}
                         />
                       </div>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="text-sm font-semibold text-gray-900 dark:text-gray-100 line-clamp-1">
+                      <div className="-mt-1 min-w-[150px] flex-1">
+                        <div className="text-sm font-semibold leading-5 text-gray-900 dark:text-gray-100 line-clamp-2">
                           {suggestion.title || 'Unknown Title'}
                         </div>
-                        <div className="text-xs font-medium text-gray-700 dark:text-gray-300 line-clamp-1">
+                        <div className="text-xs font-medium leading-5 text-gray-700 dark:text-gray-300 line-clamp-1">
                           {typeof suggestion.artist === 'object' ? (suggestion.artist as any)?.name : suggestion.artist || 'Unknown Artist'}
                         </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400 line-clamp-1">
+                        <div className="text-xs leading-5 text-gray-500 dark:text-gray-400 line-clamp-1">
                           {suggestion.label || 'Unknown Label'}
                         </div>
-                        <div className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+                        <div className="text-xs leading-5 text-gray-400 dark:text-gray-500">
                           <a
                             href={`https://www.discogs.com/sell/item/${suggestion.listingId}`}
                             target="_blank"
@@ -1590,10 +1595,10 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                       </div>
                     </div>
                   </td>
-                  <td className="w-16 px-6 py-4 whitespace-nowrap">
-                    <div className="text-xs space-y-0.5">
+                  <td className="w-16 px-6 pb-[var(--row-pad)] pt-[calc(var(--row-pad)-5px)] whitespace-nowrap">
+                    <div className="text-xs">
                       {suggestion.condition.split(', ').map((part, index) => (
-                        <div key={index} className="leading-tight">
+                        <div key={index} className="leading-5">
                           {part.includes(':') ? (
                             <>
                               <span className="text-gray-500 dark:text-gray-400">
@@ -1612,20 +1617,21 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                       ))}
                     </div>
                   </td>
-                  <td className="w-20 px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100 text-right tabular-nums">
+                  <td className="w-20 px-6 pb-[var(--row-pad)] pt-[calc(var(--row-pad)-4px)] whitespace-nowrap text-sm leading-5 text-gray-900 dark:text-gray-100 text-right tabular-nums">
                     {suggestion.copiesForSale ?? (
-                      <span className="text-gray-400 dark:text-gray-500" title="Not known yet. Refresh analysis to fetch it.">–</span>
+                      <span className="text-gray-500 dark:text-gray-400" title="Not known yet. Refresh analysis to fetch it.">–</span>
                     )}
                   </td>
-                  <td className="w-20 px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100 text-right">
+                  <td className="w-20 px-6 pb-[var(--row-pad)] pt-[calc(var(--row-pad)-4px)] whitespace-nowrap text-sm leading-5 text-gray-900 dark:text-gray-100 text-right tabular-nums">
                     <div className="flex flex-col items-end">
                       {appliedItems.has(suggestion.listingId) && suggestion.originalPrice ? (
                         <>
-                          <span className="text-gray-400 dark:text-gray-500 line-through text-xs">
-                            {formatCurrency(suggestion.originalPrice, suggestion.currency)}
-                          </span>
-                          <span className="text-green-600 dark:text-green-400 font-medium">
+                          <span className="text-green-700 dark:text-green-400 font-medium">
                             {formatCurrency(suggestion.suggestedPrice, suggestion.currency)}
+                          </span>
+                          <span className="text-gray-500 dark:text-gray-400 line-through text-xs leading-5">
+                            <span className="sr-only">was </span>
+                            {formatCurrency(suggestion.originalPrice, suggestion.currency)}
                           </span>
                         </>
                       ) : (
@@ -1635,12 +1641,12 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                       )}
                     </div>
                   </td>
-                  <td className="w-20 px-6 py-4 whitespace-nowrap text-sm text-right">
-                    <div className={`text-sm font-medium ${
+                  <td className="w-20 px-6 pb-[var(--row-pad)] pt-[calc(var(--row-pad)-4px)] whitespace-nowrap text-sm text-right tabular-nums">
+                    <div className={`text-sm font-medium leading-5 ${
                       suggestion.suggestedPrice > suggestion.currentPrice 
                         ? 'text-red-600 dark:text-red-400' // Underpriced = RED (showing negative delta)
                         : suggestion.suggestedPrice < suggestion.currentPrice 
-                        ? 'text-green-600 dark:text-green-400' // Overpriced = GREEN (showing positive delta)
+                        ? 'text-green-700 dark:text-green-400' // Overpriced = GREEN (showing positive delta)
                         : 'text-gray-500 dark:text-gray-400'
                     }`}>
                       {(() => {
@@ -1649,84 +1655,30 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                       })()}
                     </div>
                   </td>
-                  <td className="w-20 px-6 py-4 whitespace-nowrap text-right">
-                    <div className="flex items-center space-x-1 justify-end">
-                      <EditableSuggestedPrice
-                        value={suggestion.suggestedPrice}
-                        currency={suggestion.currency}
-                        onCommit={(price) => handlePriceAdjust(suggestion.listingId, 0, price)}
-                        onInvalid={() => toast.error('Please enter a valid price')}
-                        onValidityChange={(valid) => setPriceValidity(suggestion.listingId, valid)}
-                        disabled={appliedItems.has(suggestion.listingId)}
+                  <td className="w-20 px-6 py-[var(--row-pad)]">
+                    <div className="mx-auto w-36">
+                      <PriceControl
+                        item={suggestion}
+                        isApplied={appliedItems.has(suggestion.listingId)}
+                        onAdjust={handlePriceAdjust}
+                        onSetPrice={(listingId, price) => handlePriceAdjust(listingId, 0, price)}
+                        onInvalidPrice={() => toast.error('Please enter a valid price')}
+                        onPriceValidity={setPriceValidity}
                       />
-                      <div className="flex flex-col space-y-0.5 ml-2">
-                        <button
-                          onClick={() => handlePriceAdjust(suggestion.listingId, 1)}
-                          disabled={appliedItems.has(suggestion.listingId)}
-                          className="p-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-md transition-all duration-300 min-h-[32px] min-w-[32px] flex items-center justify-center touch-manipulation hover:shadow-sm"
-                          title="Increase by $1"
-                          aria-label="Increase price by $1"
-                        >
-                          <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                            <path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" />
-                          </svg>
-                        </button>
-                        <button
-                          onClick={() => handlePriceAdjust(suggestion.listingId, -1)}
-                          disabled={appliedItems.has(suggestion.listingId)}
-                          className="p-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-md transition-all duration-300 min-h-[32px] min-w-[32px] flex items-center justify-center touch-manipulation hover:shadow-sm"
-                          title="Decrease by $1"
-                          aria-label="Decrease price by $1"
-                        >
-                          <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                            <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
-                          </svg>
-                        </button>
-                      </div>
                     </div>
                   </td>
-                  <td className="w-24 px-6 py-4 whitespace-nowrap text-sm font-medium">
-                        <div className="flex space-x-2">
-                          <button
-                            onClick={() => handleApplyIndividual(suggestion.listingId)}
-                            disabled={applyingItems.has(suggestion.listingId) || appliedItems.has(suggestion.listingId) || selectedItems.size > 0 || invalidPriceIds.has(suggestion.listingId)}
-                            aria-label="Apply suggested price to Discogs listing"
-                            title="Apply suggested price to Discogs listing"
-                            className={`inline-flex items-center justify-center px-3 py-1.5 border border-transparent text-xs font-medium rounded-md text-white focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:cursor-not-allowed transition-all duration-200 w-[72px] ${
-                              appliedItems.has(suggestion.listingId)
-                                ? 'bg-green-600 hover:bg-green-600 disabled:opacity-100 focus:ring-green-500'
-                                : selectedItems.size > 0
-                                ? 'bg-gray-400 hover:bg-gray-400 focus:ring-gray-400 disabled:opacity-50'
-                                : 'bg-primary-600 hover:bg-primary-700 focus:ring-primary-500 disabled:opacity-50 disabled:bg-primary-600'
-                            }`}
-                          >
-                            {applyingItems.has(suggestion.listingId) ? (
-                              <svg className="animate-spin h-3 w-3 text-white" fill="none" viewBox="0 0 24 24">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                              </svg>
-                            ) : appliedItems.has(suggestion.listingId) ? (
-                              <span className="flex items-center gap-1">
-                                <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                                </svg>
-                                Applied
-                              </span>
-                            ) : 'Apply'}
-                          </button>
-                          {appliedItems.has(suggestion.listingId) && (
-                            <button
-                              type="button"
-                              onClick={() => handleUndoApply(suggestion.listingId)}
-                              disabled={applyingItems.has(suggestion.listingId)}
-                              aria-label="Undo and restore the previous price"
-                              title={`Undo: restore ${formatCurrency(suggestion.originalPrice ?? suggestion.currentPrice, suggestion.currency)}`}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600 hover:text-gray-900 dark:hover:text-gray-100 focus-visible:ring-2 focus-visible:ring-primary-500 disabled:opacity-50"
-                            >
-                              <ArrowUturnLeftIcon className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
+                  <td className="w-24 px-6 py-[var(--row-pad)]">
+                    <div className="ml-auto w-20">
+                      <ApplyButton
+                        item={suggestion}
+                        isApplied={appliedItems.has(suggestion.listingId)}
+                        isApplying={applyingItems.has(suggestion.listingId)}
+                        selectionActive={selectedItems.size > 0}
+                        isInvalid={invalidPriceIds.has(suggestion.listingId)}
+                        onApply={handleApplyIndividual}
+                        onUndo={handleUndoApply}
+                      />
+                    </div>
                   </td>
                   </tr>
                 )
@@ -1736,338 +1688,72 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
         </div>
         )}
         
-        {/* Mobile Card List */}
+        {/* Phone and tablet list */}
         {totalItems > 0 && (
-          <div className="xl:hidden px-4 py-4 space-y-3">
-          {paginatedSuggestions.map((suggestion) => {
-            const isAdjusting = adjustingListingId === suggestion.listingId
-            return (
-            <div 
-              key={suggestion.listingId} 
-              className={`rounded-lg border p-3 relative transition-colors ${
-                isAdjusting
-                  ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-300 dark:border-blue-600 ring-2 ring-blue-300 dark:ring-blue-600'
-                  : appliedItems.has(suggestion.listingId)
-                  ? 'bg-green-50/50 dark:bg-green-900/10 border-green-200 dark:border-green-800'
-                  : 'bg-gray-50/50 dark:bg-gray-900/20 border-gray-200 dark:border-gray-700'
-              }`}
-            >
-              {/* Discogs Link - Top Right */}
-              <div className="absolute top-3 right-3">
-                <a
-                  href={`https://www.discogs.com/sell/item/${suggestion.listingId}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`View item ${suggestion.listingId} on Discogs`}
-                  title={`View item ${suggestion.listingId} on Discogs`}
-                  className="text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 cursor-pointer"
-                >
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                  </svg>
-                </a>
-              </div>
-
-              <div className="flex items-start gap-3 mb-3">
-                <input
-                  type="checkbox"
-                  checked={selectedItems.has(suggestion.listingId)}
-                  onChange={() => handleSelectItem(suggestion.listingId)}
-                  aria-label={`Select item ${suggestion.listingId}`}
-                  title={`Select item ${suggestion.listingId}`}
-                  className="table-checkbox mt-1 flex-shrink-0"
-                />
-                <div className="flex gap-2 flex-1 min-w-0 pr-8">
-                  <Image
-                    className="h-[68px] w-[68px] rounded object-cover border border-gray-200 dark:border-gray-700 flex-shrink-0"
-                    src={suggestion.imageUrl || 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiBmaWxsPSIjRjNGNEY2Ii8+CjxwYXRoIGQ9Ik0yNCAxNkMyMC42ODYzIDE2IDE4IDE4LjY4NjMgMTggMjJDMjggMjUuMzEzNyAyMC42ODYzIDI4IDE4IDI4QzI4IDMxLjMxMzcgMjAuNjg2MyAzNCAyNCAzNEMyNy4zMTM3IDM0IDMwIDMxLjMxMzcgMzAgMjhDMzAgMjUuMzEzNyAyNy4zMTM3IDI4IDMwIDI4QzMwIDI0LjY4NjMgMjcuMzEzNyAyMiAyNCAyMkMyNy4zMTM3IDIyIDMwIDE5LjMxMzcgMzAgMTZDMzAgMTIuNjg2MyAyNy4zMTM3IDEwIDI0IDEwWiIgZmlsbD0iIzlDQTNBRiIvPgo8L3N2Zz4K'}
-                    alt={suggestion.release?.title || 'Album cover'}
-                    width={68}
-                    height={68}
-                    onError={(e) => {
-                      const target = e.target as HTMLImageElement;
-                      target.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiBmaWxsPSIjRjNGNEY2Ii8+CjxwYXRoIGQ9Ik0yNCAxNkMyMC42ODYzIDE2IDE4IDE4LjY4NjMgMTggMjJDMjggMjUuMzEzNyAyMC42ODYzIDI4IDE4IDI4QzI4IDMxLjMxMzcgMjAuNjg2MyAzNCAyNCAzNEMyNy4zMTM3IDM0IDMwIDMxLjMxMzcgMzAgMjhDMzAgMjUuMzEzNyAyNy4zMTM3IDI4IDMwIDI4QzMwIDI0LjY4NjMgMjcuMzEzNyAyMiAyNCAyMkMyNy4zMTM3IDIyIDMwIDE5LjMxMzcgMzAgMTZDMzAgMTIuNjg2MyAyNy4zMTM3IDEwIDI0IDEwWiIgZmlsbD0iIzlDQTNBRiIvPgo8L3N2Zz4K';
-                    }}
-                  />
-                   <div className="flex-1 min-w-0">
-                     <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">
-                       {suggestion.title || 'Unknown Title'}
-                     </h3>
-                     <p className="text-xs font-medium text-gray-700 dark:text-gray-300 truncate mb-1">
-                       {typeof suggestion.artist === 'object' ? (suggestion.artist as any)?.name : suggestion.artist || 'Unknown Artist'}
-                     </p>
-                     <p className="text-xs text-gray-500 dark:text-gray-400 truncate mb-1">
-                       {suggestion.label || 'Unknown Label'}
-                     </p>
-                     <p className="text-xs text-gray-400 dark:text-gray-500">
-                       <a
-                         href={`https://www.discogs.com/sell/item/${suggestion.listingId}`}
-                         target="_blank"
-                         rel="noopener noreferrer"
-                         aria-label={`View item ${suggestion.listingId} on Discogs`}
-                         title={`View item ${suggestion.listingId} on Discogs`}
-                         className="text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-mono cursor-pointer"
-                       >
-                         ID: {suggestion.listingId}
-                       </a>
-                     </p>
-                   </div>
-                </div>
-              </div>
-              
-               {/* Condition Row - Aligned with thumbnail */}
-               <div className="flex items-center gap-1 mb-3">
-                 <div className="w-4"></div> {/* Spacer for checkbox */}
-                 <div className="w-2"></div> {/* Spacer for gap-3 */}
-                 <div className="w-[68px]"></div> {/* Spacer for thumbnail */}
-                 <div className="w-2"></div> {/* Spacer for gap-2 */}
-                 <div className="text-xs space-x-2">
-                   {suggestion.condition.split(', ').map((part, index) => (
-                     <span key={index}>
-                       {part.includes(':') ? (
-                         <>
-                           <span className="text-gray-500 dark:text-gray-400">{part.split(':')[0]}:</span>
-                           <span className="text-gray-900 dark:text-gray-100">{part.split(':')[1]}</span>
-                         </>
-                       ) : (
-                         <span className="text-gray-900 dark:text-gray-100">{part}</span>
-                       )}
-                     </span>
-                   ))}
-                   <span className="whitespace-nowrap" title="Copies of this release for sale on Discogs, including yours">
-                     <span className="text-gray-500 dark:text-gray-400">For sale:</span>{' '}
-                     <span className="text-gray-900 dark:text-gray-100">{suggestion.copiesForSale ?? '–'}</span>
-                   </span>
-                 </div>
-               </div>
-              
-              <div className="grid grid-cols-3 gap-3 text-xs mb-3">
-                <div className="text-right">
-                  <div className="text-gray-500 dark:text-gray-400 mb-1">Current</div>
-                  <div className="flex flex-col items-end">
-                    {appliedItems.has(suggestion.listingId) && suggestion.originalPrice ? (
-                      <>
-                        <span className="line-through text-gray-400 dark:text-gray-500">
-                          {formatCurrency(suggestion.originalPrice, suggestion.currency)}
-                        </span>
-                        <span className="text-green-600 dark:text-green-400 font-medium">
-                          {formatCurrency(suggestion.suggestedPrice, suggestion.currency)}
-                        </span>
-                      </>
-                    ) : (
-                      <div className="font-medium text-gray-900 dark:text-gray-100">
-                        {formatCurrency(suggestion.currentPrice, suggestion.currency)}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-gray-500 dark:text-gray-400 mb-1">Delta</div>
-                  <div className={`text-sm font-medium ${
-                    suggestion.suggestedPrice > suggestion.currentPrice 
-                      ? 'text-red-600 dark:text-red-400' // Underpriced = RED (showing negative delta)
-                      : suggestion.suggestedPrice < suggestion.currentPrice 
-                      ? 'text-green-600 dark:text-green-400' // Overpriced = GREEN (showing positive delta)
-                      : 'text-gray-500 dark:text-gray-400'
-                  }`}>
-                    {(() => {
-                      const delta = suggestion.currentPrice - suggestion.suggestedPrice
-                      return `${delta >= 0 ? '+' : ''}${formatCurrency(delta, suggestion.currency)}`
-                    })()}
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-gray-500 dark:text-gray-400 mb-1">Suggested</div>
-                  <div className="flex items-center justify-end gap-2">
-                    <EditableSuggestedPrice
-                      value={suggestion.suggestedPrice}
-                      currency={suggestion.currency}
-                      onCommit={(price) => handlePriceAdjust(suggestion.listingId, 0, price)}
-                      onInvalid={() => toast.error('Please enter a valid price')}
-                      onValidityChange={(valid) => setPriceValidity(suggestion.listingId, valid)}
-                      disabled={appliedItems.has(suggestion.listingId)}
-                    />
-                    <div className="flex flex-col space-y-0.5">
-                      <button
-                        onClick={() => handlePriceAdjust(suggestion.listingId, 1)}
-                        disabled={appliedItems.has(suggestion.listingId)}
-                        className="p-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-md transition-all duration-300 min-h-[24px] min-w-[24px] flex items-center justify-center touch-manipulation"
-                        title="Increase by $1"
-                        aria-label="Increase price by $1"
-                      >
-                        <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                          <path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" />
-                        </svg>
-                      </button>
-                      <button
-                        onClick={() => handlePriceAdjust(suggestion.listingId, -1)}
-                        disabled={appliedItems.has(suggestion.listingId)}
-                        className="p-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-md transition-all duration-300 min-h-[24px] min-w-[24px] flex items-center justify-center touch-manipulation"
-                        title="Decrease by $1"
-                        aria-label="Decrease price by $1"
-                      >
-                        <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                          <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
-                        </svg>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <Button
-                onClick={() => handleApplyIndividual(suggestion.listingId)}
-                disabled={applyingItems.has(suggestion.listingId) || appliedItems.has(suggestion.listingId) || selectedItems.size > 0 || invalidPriceIds.has(suggestion.listingId)}
-                aria-label="Apply suggested price to Discogs listing"
-                title="Apply suggested price to Discogs listing"
-                variant="primary"
-                className={`w-full text-sm ${
-                  appliedItems.has(suggestion.listingId)
-                    ? 'bg-green-600 hover:bg-green-600'
-                    : selectedItems.size > 0
-                    ? 'bg-gray-400 hover:bg-gray-400'
-                    : ''
-                }`}
-              >
-                {applyingItems.has(suggestion.listingId) ? (
-                  <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
-                ) : appliedItems.has(suggestion.listingId) ? (
-                  <span className="flex items-center justify-center gap-1.5">
-                    <CheckIcon className="h-4 w-4" />
-                    Applied
-                  </span>
-                ) : 'Apply'}
-              </Button>
-              {appliedItems.has(suggestion.listingId) && (
-                <button
-                  type="button"
-                  onClick={() => handleUndoApply(suggestion.listingId)}
-                  disabled={applyingItems.has(suggestion.listingId)}
-                  aria-label="Undo and restore the previous price"
-                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md py-2 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50"
-                >
-                  <ArrowUturnLeftIcon className="h-4 w-4" />
-                  Undo
-                </button>
-              )}
-            </div>
-            )
-          })}
-        </div>
-        )}
-        
-        {/* Pagination Controls - Responsive */}
-        {totalItems > 0 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between px-4 sm:px-6 py-3 sm:py-4 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 gap-3">
-            <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 w-full sm:w-auto">
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-start">
-                <label htmlFor="itemsPerPage" className="text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Show:
-                </label>
-                <div className="relative">
-                  <select
-                    id="itemsPerPage"
-                    value={itemsPerPage}
-                    onChange={(e) => setItemsPerPage(Number(e.target.value))}
-                    aria-label="Items per page"
-                    title="Select number of items to display per page"
-                    className="rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 pl-3 pr-12 py-1.5 text-sm text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400 appearance-none"
-                  >
-                    <option value={50}>50</option>
-                    <option value={100}>100</option>
-                    <option value={150}>150</option>
-                    <option value={200}>200</option>
-                    <option value={250}>250</option>
-                  </select>
-                  <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
-                    <svg className="w-5 h-5 text-gray-400 dark:text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                    </svg>
-                  </div>
-                </div>
-                <span className="text-xs sm:text-sm text-gray-500 dark:text-gray-400">items</span>
-              </div>
-              <div className="hidden sm:block text-xs sm:text-sm text-gray-700 dark:text-gray-300">
-                Showing {startIndex + 1} to {Math.min(endIndex, totalItems)} of {totalItems} results
-              </div>
-            </div>
-            
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-center">
-              <button
-                onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-                disabled={currentPage === 1}
-                aria-label="Go to previous page"
-                title="Go to previous page"
-                className="inline-flex items-center px-3 py-1.5 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm font-medium text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Previous
-              </button>
-              
-              <div className="hidden sm:flex items-center gap-1">
-                {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                  let pageNum;
-                  if (totalPages <= 5) {
-                    pageNum = i + 1;
-                  } else if (currentPage <= 3) {
-                    pageNum = i + 1;
-                  } else if (currentPage >= totalPages - 2) {
-                    pageNum = totalPages - 4 + i;
-                  } else {
-                    pageNum = currentPage - 2 + i;
-                  }
-                  
-                  return (
-                    <button
-                      key={pageNum}
-                      onClick={() => setCurrentPage(pageNum)}
-                      aria-label={`Go to page ${pageNum}${currentPage === pageNum ? ' (current page)' : ''}`}
-                      title={`Go to page ${pageNum}${currentPage === pageNum ? ' (current page)' : ''}`}
-                        className={`inline-flex items-center px-3 py-1.5 text-sm font-medium rounded-md ${
-                          currentPage === pageNum
-                           ? 'bg-primary-600 dark:bg-primary-500 text-white'
-                            : 'border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'
-                        } focus:outline-none focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400`}
-                    >
-                      {pageNum}
-                    </button>
-                  );
-                })}
-              </div>
-              
-              <div className="sm:hidden text-xs text-gray-600 dark:text-gray-400">
-                {currentPage} / {totalPages}
-              </div>
-              
-              <button
-                onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
-                disabled={currentPage === totalPages}
-                aria-label="Go to next page"
-                title="Go to next page"
-                className="inline-flex items-center px-3 py-1.5 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm font-medium text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Next
-              </button>
-            </div>
+          <div className="xl:hidden">
+            <SuggestionList
+              suggestions={listSuggestions}
+              rowPadding={rowPadding(userSettings.viewDensity)}
+              totalCount={totalItems}
+              batchSize={itemsPerPage}
+              onLoadMore={() => setCurrentPage(page => page + 1)}
+              selectedItems={selectedItems}
+              appliedItems={appliedItems}
+              applyingItems={applyingItems}
+              invalidPriceIds={invalidPriceIds}
+              adjustingListingId={adjustingListingId}
+              sort={sortConfig}
+              onSortChange={setSortConfig}
+              onSortColumn={handleSort}
+              onSelect={handleSelectItem}
+              onSelectAll={handleSetAll}
+              onAdjust={handlePriceAdjust}
+              onSetPrice={(listingId, price) => handlePriceAdjust(listingId, 0, price)}
+              onInvalidPrice={() => toast.error('Please enter a valid price')}
+              onPriceValidity={setPriceValidity}
+              onApply={handleApplyIndividual}
+              onUndo={handleUndoApply}
+            />
           </div>
         )}
-        
-        
+
+        {/* Page controls for the desktop table */}
+        {totalItems > 0 && (
+          <TablePagination
+            page={currentPage}
+            totalPages={totalPages}
+            pageSize={itemsPerPage}
+            totalItems={totalItems}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setItemsPerPage}
+          />
+        )}
+
+        <BulkBar
+          selectedCount={selectedItems.size}
+          pendingCount={Array.from(selectedItems).filter(id => !appliedItems.has(id)).length}
+          hasInvalidPrice={Array.from(selectedItems).some(id => invalidPriceIds.has(id))}
+          isBusy={isApplying}
+          undoCount={undoableIds.length}
+          onClear={() => {
+            setSelectedItems(new Set())
+            setIsSelectAll(false)
+          }}
+          onApply={handleBulkApply}
+          onUndoAll={handleUndoAll}
+          onDismissUndo={() => setLastBulk([])}
+        />
+
         {totalItems === 0 && (
           <div className="text-center py-12">
             <DocumentMagnifyingGlassIcon className="mx-auto h-12 w-12 text-gray-400 dark:text-gray-500" />
             <h3 className="mt-4 text-lg font-medium text-gray-900 dark:text-gray-100">
-              {suggestions.length === 0 ? "No pricing suggestions available" : "No suggestions found"}
+              {suggestions.length === 0 ? 'No pricing suggestions yet' : 'No suggestions found'}
             </h3>
             <p className="mt-2 text-sm text-gray-500 dark:text-gray-400 max-w-sm mx-auto">
-              {suggestions.length === 0 
-                ? (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))
-                  ? "In local testing mode: API calls are disabled. This empty state allows you to test the UI components, filters, and layout. For full functionality, use production or configure local backend authentication."
-                  : "Run a pricing analysis to see recommendations for your Discogs inventory. We'll analyse market data and suggest optimal prices."
-                : "Try adjusting your filters to see more results."
-              }
+              {suggestions.length === 0
+                ? 'Run a pricing analysis to see suggested prices for your Discogs inventory.'
+                : 'Try adjusting your filters to see more results.'}
             </p>
             {suggestions.length === 0 && (
               <div className="mt-6">
@@ -2077,7 +1763,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                   aria-label="Run pricing analysis to get recommendations for your Discogs inventory"
                   title="Run pricing analysis to get recommendations for your Discogs inventory"
                 >
-                  Run Pricing Analysis
+                  Run pricing analysis
                 </Button>
               </div>
             )}

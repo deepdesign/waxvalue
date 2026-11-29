@@ -1,0 +1,126 @@
+/*
+ * Layout for SuggestionList. It responds to the width of the list itself, not
+ * the window, so the same rules hold with or without the sidebar. Everything in a
+ * row hangs from one top edge: tick box, artwork, capitals of the first line of
+ * text, figures and controls.
+ */
+.list {
+  container-type: inline-size;
+}
+
+/* Narrow: the release on top, then its figures, price control and button */
+.header {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(0, auto);
+  grid-template-areas: 'check all sort';
+  align-items: center;
+  column-gap: 12px;
+  /* Stays in view, just under the menu button's bar */
+  position: sticky;
+  top: 50px;
+}
+
+@media (min-width: 640px) {
+  .header { top: 58px; }
+}
+
+@media (min-width: 1024px) {
+  .header { top: 0; }
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 20px 44px minmax(0, 1fr);
+  grid-template-areas:
+    'check thumb   info'
+    '.     figures figures'
+    '.     actions actions';
+  align-items: start;
+  column-gap: 12px;
+  row-gap: 12px;
+}
+
+.check { grid-area: check; }
+.thumb { grid-area: thumb; }
+/* A 20px line holds its capitals about 4px down; this lifts them to the top edge */
+.info { grid-area: info; margin-top: -4px; }
+.all { grid-area: all; }
+.sort { grid-area: sort; }
+
+/* Column headings are for the wide layout only */
+.releaseHeading,
+.currentHeading,
+.deltaHeading,
+.suggestedHeading { display: none; }
+
+.figures {
+  grid-area: figures;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  column-gap: 12px;
+}
+
+/* The price control and the button each take the full width */
+.actions {
+  grid-area: actions;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 8px;
+}
+
+/* Phones get the boxed price control; the compact one is for columns */
+.compact { display: none; }
+
+/* A finger-sized button when it has a line to itself */
+.apply > button { height: 44px; }
+
+/* Wide: one line per record, under column headings */
+/* In rem, so large text gets the stacked layout instead of overflowing columns */
+@container (min-width: 42.5rem) {
+  .header,
+  .row {
+    grid-template-columns: 20px 44px minmax(0, 1fr) 80px 88px 144px 80px;
+    column-gap: 12px;
+  }
+
+  .header {
+    grid-template-areas: 'check release release current delta suggested apply';
+  }
+
+  .row {
+    grid-template-areas: 'check thumb info current delta suggested apply';
+  }
+
+  .all,
+  .sort { display: none; }
+  .releaseHeading { display: flex; grid-area: release; }
+  .currentHeading { display: flex; grid-area: current; }
+  .deltaHeading { display: flex; grid-area: delta; }
+  .suggestedHeading { display: block; grid-area: suggested; }
+
+  /* The wrappers step aside so their children can take columns of the row */
+  .figures,
+  .actions { display: contents; }
+
+  .current { grid-area: current; }
+  .delta { grid-area: delta; }
+  .current,
+  .delta { margin-top: -4px; text-align: right; }
+  .suggested { grid-area: suggested; }
+  .boxed { display: none; }
+  .compact { display: block; }
+  .apply > button { height: 32px; }
+  .apply { grid-area: apply; }
+
+  /* Still read out by screen readers */
+  .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

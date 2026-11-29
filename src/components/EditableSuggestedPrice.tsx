@@ -11,6 +11,8 @@ interface EditableSuggestedPriceProps {
   /** Told as soon as the typed text stops or starts being a usable price */
   onValidityChange: (valid: boolean) => void
   disabled?: boolean
+  /** Sizes the field to fit its surroundings */
+  className?: string
 }
 
 /** Accepts "12", "12.5", "12,50" or "1,250.00". Returns null for anything else or zero. */
@@ -25,7 +27,9 @@ export function parsePrice(text: string): number | null {
   return price > 0 ? price : null
 }
 
-const underline = 'decoration-dotted underline-offset-4'
+// Plain at rest, a thin edge under the pointer, a thick one while being edited
+const field =
+  'flex w-full items-center justify-center rounded-md text-base font-medium leading-5 tabular-nums md:text-sm'
 
 export function EditableSuggestedPrice({
   value,
@@ -34,6 +38,7 @@ export function EditableSuggestedPrice({
   onInvalid,
   onValidityChange,
   disabled = false,
+  className = 'h-8',
 }: EditableSuggestedPriceProps) {
   const [draft, setDraft] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -128,7 +133,8 @@ export function EditableSuggestedPrice({
         type="button"
         onClick={startEditing}
         disabled={disabled}
-        className={`cursor-text text-sm font-medium text-gray-900 dark:text-gray-100 hover:underline focus-visible:underline disabled:cursor-default disabled:no-underline decoration-gray-400 dark:decoration-gray-500 ${underline}`}
+        // The site gives every button a pointer; this one is a text field
+        className={`${field} ${className} !cursor-text border border-transparent text-gray-900 dark:text-gray-100 hover:border-gray-500 disabled:!cursor-default disabled:hover:border-transparent`}
         aria-label={`Suggested price ${formatted}. Edit`}
       >
         {formatted}
@@ -137,11 +143,21 @@ export function EditableSuggestedPrice({
   }
 
   const colour = isInvalid
-    ? 'text-red-600 dark:text-red-400 decoration-red-500'
-    : 'text-gray-900 dark:text-gray-100 decoration-gray-400 dark:decoration-gray-500'
+    ? 'border-red-600 text-red-600 dark:border-red-400 dark:text-red-400'
+    : 'border-primary-600 text-gray-900 dark:border-primary-400 dark:text-gray-100'
 
   return (
-    <span className={`inline-flex items-baseline justify-end text-sm font-medium ${colour}`}>
+    <span
+      // The site sets a default cursor on every element, so the parts need telling too
+      className={`${field} ${className} !cursor-text border-2 [&_*]:!cursor-text ${colour}`}
+      onMouseDown={event => {
+        // A click beside the digits keeps the cursor in the field
+        if (event.target !== inputRef.current) {
+          event.preventDefault()
+          inputRef.current?.focus()
+        }
+      }}
+    >
       <span>{symbol}</span>
       <input
         ref={inputRef}
@@ -154,7 +170,8 @@ export function EditableSuggestedPrice({
         aria-label="Suggested price"
         aria-invalid={isInvalid}
         title={isInvalid ? 'Enter a price above zero, or press Escape to cancel' : undefined}
-        className={`m-0 min-h-0 border-0 bg-transparent dark:bg-transparent p-0 text-sm font-medium leading-5 tabular-nums underline focus:outline-none focus:ring-0 ${underline} ${colour}`}
+        // The surrounding edge shows focus, so the input needs no outline of its own
+        className="m-0 min-h-0 border-0 bg-transparent p-0 text-base font-medium leading-5 tabular-nums text-inherit focus:ring-0 focus-visible:!outline-none md:text-sm dark:bg-transparent"
         style={{ width: `${Math.max(draft.length, 1) + 0.5}ch` }}
       />
     </span>

@@ -114,7 +114,7 @@ export const DashboardLayout = memo(function DashboardLayout({ children, wide = 
   const navigationItems = useMemo(() => navigation, [])
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex flex-col">
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex flex-col pb-14 lg:pb-0">
       {/* Mobile sidebar */}
       <div className={`fixed inset-0 z-50 lg:hidden 
         ${sidebarOpen ? 'block' : 'hidden'}`}>
@@ -405,6 +405,31 @@ export const DashboardLayout = memo(function DashboardLayout({ children, wide = 
         </main>
       </div>
       
+      {/* Phones and tablets keep the three pages one tap away */}
+      <nav
+        className="fixed inset-x-0 bottom-0 z-30 grid h-14 grid-cols-3 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 lg:hidden"
+        aria-label="Pages"
+      >
+        {navigationItems.map((item) => {
+          const isActive = pathname === item.href
+          return (
+            <Link
+              key={item.name}
+              href={item.href}
+              aria-current={isActive ? 'page' : undefined}
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-xs font-medium focus-visible:!-outline-offset-2 ${
+                isActive ? 'text-primary-700 dark:text-primary-300' : 'text-gray-600 dark:text-gray-400'
+              }`}
+            >
+              {/* A bar as well as colour marks the current page */}
+              {isActive && <span className="absolute left-1/2 top-0 h-0.5 w-12 -translate-x-1/2 rounded-full bg-primary-600 dark:bg-primary-400" />}
+              <item.icon className="h-6 w-6" aria-hidden="true" />
+              {item.href === '/help' ? 'Help' : item.name}
+            </Link>
+          )
+        })}
+      </nav>
+
       {/* Footer - below sidebar and content, aligned with content area */}
       <div className="lg:pl-[53px]">
         <Footer 

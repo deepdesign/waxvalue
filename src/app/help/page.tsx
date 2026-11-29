@@ -6,7 +6,6 @@ import { useEffect } from 'react'
 import { DashboardLayout } from '@/components/DashboardLayout'
 import { LoadingSpinner } from '@/components/LoadingSpinner'
 import {
-  QuestionMarkCircleIcon,
   LinkIcon,
 } from '@heroicons/react/24/outline'
 
@@ -29,7 +28,7 @@ const faqs = [
   },
   {
     question: "Can I undo price changes?",
-    answer: "Currently, price changes are applied directly to Discogs. You can manually change any price back through the Discogs interface or by running another analysis. All changes are applied one at a time with your explicit approval."
+    answer: "Yes. Press Undo on a row after applying it, or Undo all after applying several together. This works until you reload the page; after that, change the price on Discogs. Nothing changes on Discogs until you choose to apply it."
   },
   {
     question: "What if I disagree with a price suggestion?",
@@ -70,13 +69,10 @@ export default function HelpPage() {
       <div className="space-y-8">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left Column - FAQ and Detailed Guides (2/3 width) */}
-          <div className="lg:col-span-2 space-y-6">
+          <div className="lg:col-span-2 divide-y divide-gray-200 dark:divide-gray-700">
             {/* FAQ Section */}
-            <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-              <div className="flex items-center mb-6">
-                <QuestionMarkCircleIcon className="h-6 w-6 text-gray-400 dark:text-gray-500 mr-3" />
-                <h2 className="text-lg font-medium text-gray-900 dark:text-gray-100">Frequently asked questions</h2>
-              </div>
+            <div className="py-8">
+              <h2 className="text-lg font-medium text-gray-900 dark:text-gray-100 mb-6">Frequently asked questions</h2>
 
               <div className="space-y-6">
                 {faqs.map((faq, index) => (
@@ -89,15 +85,15 @@ export default function HelpPage() {
             </div>
 
             {/* Detailed Guides */}
-            <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6">
+            <div className="py-8">
               <h2 className="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">How to use Waxvalue</h2>
               
-              <div className="space-y-6">
-                <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+              <div className="divide-y divide-gray-200 dark:divide-gray-700">
+                <div className="py-6 first:pt-0 last:pb-0">
                   <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100 mb-2">Running a pricing analysis</h3>
                   <div className="space-y-2">
                     <p className="text-sm text-gray-600 dark:text-gray-400">
-                      Click &ldquo;Refresh Analysis&rdquo; on the Dashboard to analyse your inventory. Waxvalue will:
+                      Choose &ldquo;Refresh analysis&rdquo; on the Dashboard to analyse your inventory. Waxvalue will:
                     </p>
                     <ol className="list-decimal list-inside space-y-1 text-sm text-gray-600 dark:text-gray-400 ml-2">
                       <li>Fetch all your &ldquo;For Sale&rdquo; items from Discogs</li>
@@ -111,7 +107,7 @@ export default function HelpPage() {
                   </div>
                 </div>
 
-                <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+                <div className="py-6 first:pt-0 last:pb-0">
                   <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100 mb-2">How pricing suggestions work</h3>
                   <div className="space-y-2">
                     <p className="text-sm text-gray-600 dark:text-gray-400">
@@ -126,7 +122,7 @@ export default function HelpPage() {
                         <li><strong>Accurate Pricing:</strong> Suggestions reflect the actual market value for your item&apos;s specific condition</li>
                       </ul>
                     </div>
-                    <div className="bg-gray-50 dark:bg-gray-700 rounded p-3 text-xs text-gray-700 dark:text-gray-300">
+                    <div className="bg-gray-100 dark:bg-gray-800 rounded p-3 text-xs text-gray-700 dark:text-gray-300">
                       <p className="font-medium mb-1">Status classifications:</p>
                       <ul className="list-disc list-inside space-y-1">
                         <li><strong>Underpriced:</strong> Suggested price is 10%+ higher than current price</li>
@@ -137,22 +133,22 @@ export default function HelpPage() {
                   </div>
                 </div>
 
-                <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+                <div className="py-6 first:pt-0 last:pb-0">
                   <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100 mb-2">Applying price changes</h3>
                   <div className="space-y-2">
                     <p className="text-sm text-gray-600 dark:text-gray-400">
                       You can apply price changes individually or in bulk:
                     </p>
                     <ul className="list-disc list-inside space-y-1 text-sm text-gray-600 dark:text-gray-400 ml-2">
-                      <li><strong>Individual:</strong> Click the blue &ldquo;Apply&rdquo; button on any row</li>
-                      <li><strong>Adjust before applying:</strong> Use ⬆️⬇️ buttons to fine-tune the suggested price</li>
-                      <li><strong>Bulk apply:</strong> Check multiple items and click &ldquo;Apply to selected&rdquo;</li>
-                      <li><strong>Visual feedback:</strong> Applied items show green checkmark and fade out after 2 seconds</li>
+                      <li><strong>One at a time:</strong> Choose &ldquo;Apply&rdquo; on a row</li>
+                      <li><strong>Adjust first:</strong> Use the arrows beside the price (&minus; and + on a phone), or select the price and type a new one</li>
+                      <li><strong>Several at once:</strong> Tick the items, choose &ldquo;Apply to selected&rdquo;, then confirm</li>
+                      <li><strong>Undo:</strong> Applied rows turn green and offer &ldquo;Undo&rdquo;. After applying several, &ldquo;Undo all&rdquo; appears at the bottom of the screen</li>
                     </ul>
                   </div>
                 </div>
 
-                <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+                <div className="py-6 first:pt-0 last:pb-0">
                   <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100 mb-2">Disconnecting your account</h3>
                   <div className="space-y-2">
                     <p className="text-sm text-gray-600 dark:text-gray-400">
@@ -173,10 +169,10 @@ export default function HelpPage() {
             </div>
           </div>
 
-          {/* Right Column - Quick Links, System Status (1/3 width) */}
-          <div className="space-y-6">
+          {/* Right column - quick links (1/3 width) */}
+          <div className="divide-y divide-gray-200 dark:divide-gray-700 border-t lg:border-t-0 lg:border-l border-gray-200 dark:border-gray-700 lg:pl-6 lg:self-start">
             {/* Quick Links */}
-            <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6">
+            <div className="py-8">
               <h2 className="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Quick links</h2>
               
               <div className="space-y-2">
@@ -210,26 +206,6 @@ export default function HelpPage() {
               </div>
             </div>
 
-            {/* System Status */}
-            <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-              <h2 className="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">System status</h2>
-              
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-gray-600 dark:text-gray-400">Waxvalue API</span>
-                  <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900/20 text-green-800 dark:text-green-200">
-                    Operational
-                  </span>
-                </div>
-                
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-gray-600 dark:text-gray-400">Discogs API</span>
-                  <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900/20 text-green-800 dark:text-green-200">
-                    Operational
-                  </span>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
       </div>

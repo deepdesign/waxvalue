@@ -1,10 +1,13 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { loadUserSettings, saveUserSettings, UserSettings } from '@/lib/userSettings'
+import { loadUserSettings, saveUserSettings, sortFromSetting, UserSettings } from '@/lib/userSettings'
+import { useInventory } from '@/contexts/InventoryContext'
+import { formatCurrency } from '@/lib/utils'
 import toast from 'react-hot-toast'
 
-export function SettingsCard() {
+export function SettingsCard({ currency }: { currency?: string }) {
+  const { setSortConfig, setFilters } = useInventory()
   const [settings, setSettings] = useState<UserSettings>(loadUserSettings())
   const [hasChanges, setHasChanges] = useState(false)
 
@@ -17,7 +20,15 @@ export function SettingsCard() {
   }
 
   const handleSave = () => {
+    const previous = loadUserSettings()
     saveUserSettings(settings)
+    // The dashboard keeps its sort and filter between visits, so changed defaults are applied now
+    if (settings.defaultSort !== previous.defaultSort) {
+      setSortConfig(sortFromSetting(settings.defaultSort))
+    }
+    if (settings.showOnlyUnderpriced !== previous.showOnlyUnderpriced) {
+      setFilters(filters => ({ ...filters, priceDirection: settings.showOnlyUnderpriced ? 'underpriced' : '' }))
+    }
     setHasChanges(false)
     toast.success('Settings saved successfully')
     
@@ -32,8 +43,8 @@ export function SettingsCard() {
   }
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700">
-      <div className="px-6 py-5 border-b border-gray-200 dark:border-gray-700">
+    <div className="py-8">
+      <div>
         <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
           Display and analysis settings
         </h3>
@@ -42,7 +53,7 @@ export function SettingsCard() {
         </p>
       </div>
 
-      <div className="px-6 py-6 space-y-6">
+      <div className="pt-6 space-y-6">
         {/* Table Display Settings */}
         <div className="space-y-4">
           <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
@@ -54,12 +65,12 @@ export function SettingsCard() {
             <label htmlFor="itemsPerPage" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Items per page
             </label>
-            <div className="relative">
+            <div className="relative sm:max-w-sm">
               <select
                 id="itemsPerPage"
                 value={settings.itemsPerPage}
                 onChange={(e) => handleChange('itemsPerPage', parseInt(e.target.value))}
-                className="block w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 pl-3 pr-12 py-2 text-sm text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 appearance-none"
+                className="block w-full rounded-lg border border-gray-500 dark:border-gray-500 bg-white dark:bg-gray-700 pl-3 pr-12 py-2 text-base md:text-sm text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 appearance-none"
               >
                 <option value={50}>50 items</option>
                 <option value={100}>100 items</option>
@@ -80,12 +91,12 @@ export function SettingsCard() {
             <label htmlFor="defaultSort" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Default sorting
             </label>
-            <div className="relative">
+            <div className="relative sm:max-w-sm">
               <select
                 id="defaultSort"
-                value={settings.defaultSort || 'priceDelta'}
+                value={settings.defaultSort ?? 'priceDelta'}
                 onChange={(e) => handleChange('defaultSort', e.target.value)}
-                className="block w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 pl-3 pr-12 py-2 text-sm text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 appearance-none"
+                className="block w-full rounded-lg border border-gray-500 dark:border-gray-500 bg-white dark:bg-gray-700 pl-3 pr-12 py-2 text-base md:text-sm text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 appearance-none"
               >
                 <option value="priceDelta">Most underpriced first (largest price increase)</option>
                 <option value="priceDeltaReverse">Most overpriced first (largest price decrease)</option>
@@ -109,12 +120,12 @@ export function SettingsCard() {
             <label htmlFor="viewDensity" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Table density
             </label>
-            <div className="relative">
+            <div className="relative sm:max-w-sm">
               <select
                 id="viewDensity"
                 value={settings.viewDensity || 'comfortable'}
                 onChange={(e) => handleChange('viewDensity', e.target.value)}
-                className="block w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 pl-3 pr-12 py-2 text-sm text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 appearance-none"
+                className="block w-full rounded-lg border border-gray-500 dark:border-gray-500 bg-white dark:bg-gray-700 pl-3 pr-12 py-2 text-base md:text-sm text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 appearance-none"
               >
                 <option value="compact">Compact</option>
                 <option value="comfortable">Comfortable</option>
@@ -164,18 +175,18 @@ export function SettingsCard() {
             <label htmlFor="minPriceChange" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Minimum price change to show
             </label>
-            <div className="relative">
+            <div className="relative sm:max-w-sm">
               <select
                 id="minPriceChange"
                 value={settings.minPriceChangeThreshold || 1}
                 onChange={(e) => handleChange('minPriceChangeThreshold', parseFloat(e.target.value))}
-                className="block w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 pl-3 pr-12 py-2 text-sm text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 appearance-none"
+                className="block w-full rounded-lg border border-gray-500 dark:border-gray-500 bg-white dark:bg-gray-700 pl-3 pr-12 py-2 text-base md:text-sm text-gray-900 dark:text-gray-100 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 appearance-none"
               >
-                <option value={0.5}>$0.50</option>
-                <option value={1}>$1.00</option>
-                <option value={2}>$2.00</option>
-                <option value={5}>$5.00</option>
-                <option value={10}>$10.00</option>
+                {[0.5, 1, 2, 5, 10].map(amount => (
+                  <option key={amount} value={amount}>
+                    {currency ? formatCurrency(amount, currency) : amount.toFixed(2)}
+                  </option>
+                ))}
               </select>
               <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
                 <svg className="w-5 h-5 text-gray-400 dark:text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -213,21 +224,22 @@ export function SettingsCard() {
       </div>
 
       {/* Action Buttons */}
-      <div className="px-6 py-4 bg-gray-50 dark:bg-gray-900/50 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between rounded-b-lg">
-        <button
-          onClick={handleReset}
-          disabled={!hasChanges}
-          className="text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          Reset Changes
-        </button>
+      <div className="pt-8 flex items-center justify-between gap-4">
         <button
           onClick={handleSave}
           disabled={!hasChanges}
-          className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-lg text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-primary-600"
+          className="inline-flex h-11 items-center rounded-lg bg-primary-600 px-4 text-sm font-medium text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-600 dark:disabled:bg-gray-700 dark:disabled:text-gray-300"
         >
-          {hasChanges ? 'Save Changes' : 'Saved'}
+          {hasChanges ? 'Save changes' : 'Saved'}
         </button>
+        {hasChanges && (
+          <button
+            onClick={handleReset}
+            className="h-11 rounded-lg px-2 text-sm font-medium text-gray-600 underline underline-offset-4 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+          >
+            Reset changes
+          </button>
+        )}
       </div>
     </div>
   )

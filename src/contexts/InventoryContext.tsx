@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useState, ReactNode } from 'react'
+import { loadUserSettings, sortFromSetting } from '@/lib/userSettings'
 
 export interface PriceSuggestion {
   listingId: number
@@ -64,15 +65,15 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
   const [inventoryCount, setInventoryCount] = useState(0)
   const [actualTotalItems, setActualTotalItems] = useState(0)
   const [hasInitialized, setHasInitialized] = useState(false)
-  const [sortConfig, setSortConfig] = useState<SortConfig>({ key: 'priceDelta', direction: 'desc' })
-  const [filters, setFilters] = useState<FilterConfig>({
+  const [sortConfig, setSortConfig] = useState<SortConfig>(() => sortFromSetting(loadUserSettings().defaultSort))
+  const [filters, setFilters] = useState<FilterConfig>(() => ({
     status: '',
-    priceDirection: '',
+    priceDirection: loadUserSettings().showOnlyUnderpriced ? 'underpriced' : '',
     condition: '',
     priceRange: { min: null, max: null },
     showFlaggedOnly: false,
     showFairlyPriced: true,
-  })
+  }))
 
   return (
     <InventoryContext.Provider
