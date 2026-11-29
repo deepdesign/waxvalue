@@ -1130,8 +1130,8 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
   if (isLoading && processingProgress.isImporting) {
     return (
       <div className="space-y-6">
-        {/* Main Loading Card */}
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-12">
+        {/* Progress sits on the page itself */}
+      <div className="py-8 sm:py-12">
         <div className="flex flex-col items-center justify-center text-center max-w-md mx-auto">
           {/* Spinner */}
           <div className="relative mb-6">
@@ -1188,11 +1188,11 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
               </p>
             )}
             {processingProgress.estimatedTimeRemaining > 0 && !isCountingInventory && (
-              <p className="text-xs text-gray-500 dark:text-gray-500">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
                 Estimated time remaining: {Math.ceil(processingProgress.estimatedTimeRemaining / 1000)} seconds
               </p>
             )}
-            <p className="text-xs text-gray-500 dark:text-gray-500">
+            <p className="text-xs text-gray-500 dark:text-gray-400">
               {isCountingInventory 
                 ? 'Getting inventory count from Discogs...'
                 : (processingProgress.total > 0 || inventoryCount > 0)
