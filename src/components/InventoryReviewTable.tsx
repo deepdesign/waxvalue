@@ -1413,7 +1413,7 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
         {/* Desktop Table */}
         {totalItems > 0 && (
           <div className="w-full hidden xl:block">
-          <table style={{ '--row-pad': rowPadding(userSettings.viewDensity) } as React.CSSProperties} className="min-w-full [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-gray-50 dark:[&_thead_th]:bg-gray-900 [&_thead_th]:shadow-[inset_0_-1px_0_#e5e7eb] dark:[&_thead_th]:shadow-[inset_0_-1px_0_#374151] [&_td]:px-4 [&_th]:px-4 [&_td]:align-top [&_th]:whitespace-nowrap [&_td:first-child]:pl-0 [&_td:last-child]:pr-0 [&_th:first-child]:pl-0 [&_th:last-child]:pr-0">
+          <table style={{ '--row-pad': rowPadding(userSettings.viewDensity) } as React.CSSProperties} className="min-w-full [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-gray-50 dark:[&_thead_th]:bg-gray-900 [&_thead_th]:shadow-[inset_0_-1px_0_#e5e7eb] dark:[&_thead_th]:shadow-[inset_0_-1px_0_#374151] [&_td]:px-4 [&_th]:px-4 [&_td]:align-top [&_th]:whitespace-nowrap [&_td:first-child]:pl-0 [&_td:last-child]:pr-0 [&_th:first-child]:pl-0 [&_th:last-child]:pr-0 [&_tbody_td:first-child]:shadow-[-12px_0_0_var(--tint)] [&_tbody_td:last-child]:shadow-[12px_0_0_var(--tint)] [&_tbody_td]:transition-[box-shadow,color]">
           <thead>
               <tr className="border-gray-200 border-y dark:border-gray-700">
                 <th className="w-8 px-3 py-3 text-left">
@@ -1535,12 +1535,12 @@ export const InventoryReviewTable = memo(forwardRef<InventoryReviewTableRef, Inv
                 return (
                   <tr 
                     key={suggestion.listingId} 
-                    className={`transition-colors ${
+                    className={`bg-[var(--tint)] transition-colors ${
                       isAdjusting
-                        ? 'bg-blue-50 dark:bg-blue-900/20 ring-2 ring-blue-300 dark:ring-blue-600'
+                        ? '[--tint:theme(colors.blue.50)] dark:[--tint:theme(colors.blue.900/20%)]'
                         : appliedItems.has(suggestion.listingId)
-                        ? 'bg-green-50/50 dark:bg-green-900/10 hover:bg-green-100/50 dark:hover:bg-green-900/20'
-                        : 'hover:bg-gray-100 dark:hover:bg-gray-800'
+                        ? '[--tint:theme(colors.green.50/50%)] hover:[--tint:theme(colors.green.100/50%)] dark:[--tint:theme(colors.green.900/10%)] dark:hover:[--tint:theme(colors.green.900/20%)]'
+                        : '[--tint:transparent] hover:[--tint:theme(colors.gray.100)] dark:hover:[--tint:theme(colors.gray.800)]'
                     }`}
                   >
                   <td className="w-8 px-3 py-[var(--row-pad)]">

@@ -143,62 +143,33 @@ export function DiscogsConnectionCard({ user }: DiscogsConnectionCardProps) {
           <h2 className="text-2xl font-semibold text-gray-900 dark:text-gray-100">Discogs connection</h2>
           <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Manage your Discogs account integration</p>
         </div>
+        {/* One panel says who is connected, what that enables, and how to stop */}
         <div className="max-w-2xl pt-6">
-          <div className="flex items-center">
-            <div className="flex-shrink-0">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-500" role="img" aria-label="Connected status">
-                <CheckCircleIcon className="h-6 w-6 text-white" aria-hidden="true" />
-              </div>
-            </div>
-            <div className="ml-4 flex-1">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Discogs account</p>
-                  <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">Connected</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm text-gray-500 dark:text-gray-400">Connected as</p>
-                  <p className="text-sm font-semibold text-green-700 dark:text-green-400">{user.username}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div className="mt-6">
-            <div className="rounded-md bg-green-50 dark:bg-green-900/20 p-4">
-              <div className="flex">
-                <div className="flex-shrink-0">
-                  <CheckCircleIcon className="h-5 w-5 text-green-400 dark:text-green-300" aria-hidden="true" />
-                </div>
-                <div className="ml-3">
-                  <h3 className="text-sm font-medium text-green-800 dark:text-green-200">Status: Active</h3>
-                  <div className="mt-2 text-sm text-green-700 dark:text-green-300">
-                    <ul role="list" className="list-disc space-y-1 pl-5">
-                      <li>Automated pricing suggestions enabled</li>
-                      <li>Real-time market data access active</li>
-                      <li>Bulk pricing updates available</li>
-                    </ul>
-                  </div>
-                  <div className="mt-4">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleDisconnect}
-                      disabled={isDisconnecting}
-                    >
-                      {isDisconnecting ? (
-                        <>
-                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-600 mr-2"></div>
-                          Disconnecting...
-                        </>
-                      ) : (
-                        <>
-                          <LinkSlashIcon className="mr-2 h-4 w-4" />
-                          Disconnect
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                </div>
+          <div className="flex rounded-md bg-green-50 dark:bg-green-900/20 p-4">
+            <CheckCircleIcon className="h-5 w-5 flex-shrink-0 text-green-700 dark:text-green-300" aria-hidden="true" />
+            <div className="ml-3 min-w-0">
+              <h3 className="break-words text-sm font-medium text-green-800 dark:text-green-200">
+                Connected as <span className="font-semibold">{user.username}</span>
+              </h3>
+              <ul role="list" className="mt-2 list-disc space-y-1 pl-5 text-sm text-green-700 dark:text-green-300">
+                <li>Automated pricing suggestions enabled</li>
+                <li>Real-time market data access active</li>
+                <li>Bulk pricing updates available</li>
+              </ul>
+              <div className="mt-4">
+                <Button variant="outline" size="sm" onClick={handleDisconnect} disabled={isDisconnecting}>
+                  {isDisconnecting ? (
+                    <>
+                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-600 mr-2"></div>
+                      Disconnecting...
+                    </>
+                  ) : (
+                    <>
+                      <LinkSlashIcon className="mr-2 h-4 w-4" aria-hidden="true" />
+                      Disconnect
+                    </>
+                  )}
+                </Button>
               </div>
             </div>
           </div>
